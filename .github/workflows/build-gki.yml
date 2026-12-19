@@ -49,10 +49,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev libdw-dev cpio rsync zip unzip \
-            zstd lz4 xz-utils dwarves python3 perl kmod openssl \
+            zstd lz4 xz-utils dwarves python3 python3-pip perl kmod openssl \
             device-tree-compiler
+          # dt-schema provides dt-validate (dtbs_check) for the cepheus DTB
+          python3 -m pip install --break-system-packages --user dtschema yamllint
           pahole --version
           python3 --version
+          ls -l "${HOME}/.local/bin/dt-validate"
 
       - name: Download AOSP prebuilt clang (${{ env.CLANG_VERSION }})
         run: |
@@ -64,7 +67,7 @@ jobs:
 
       - name: Export toolchain paths
         run: |
-          echo "PATH=${CLANG_BIN}:${PATH}" >> "${GITHUB_ENV}"
+          echo "PATH=${CLANG_BIN}:${HOME}/.local/bin:${PATH}" >> "${GITHUB_ENV}"
 
       - name: Resolve kernel version string
         run: |
@@ -76,18 +79,34 @@ jobs:
           echo "KVER=${KVER}" >> "${GITHUB_ENV}"
           echo "expected kernel release: ${KVER}"
 
-      - name: Configure with gki_defconfig
+      - name: Configure gki_defconfig + cepheus device fragment
         run: |
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 gki_defconfig
+          sh "${KERNEL_DIR}/scripts/kconfig/merge_config.sh" -m \
+            -O "${GITHUB_WORKSPACE}/out" \
+            "${GITHUB_WORKSPACE}/out/.config" \
+            "${GITHUB_WORKSPACE}/device/xiaomi/cepheus/cepheus.config"
+          make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 olddefconfig
           grep -qxF 'CONFIG_KSU=y' out/.config
           grep -qxF 'CONFIG_KSU_TRACEPOINT_HOOK=y' out/.config
           grep -qxF '# CONFIG_KSU_SUSFS is not set' out/.config
+          for sym in PINCTRL PINCTRL_MSM PINCTRL_SM8150 COMMON_CLK_QCOM QCOM_CLK_RPMH \
+                     SM_GCC_8150 QCOM_RPMH QCOM_COMMAND_DB QCOM_RPMHPD ARM_SMMU \
+                     SCSI_UFS_QCOM PHY_QCOM_QMP_UFS REGULATOR_QCOM_RPMH \
+                     SCSI_UFS_CRYPTO QCOM_INLINE_CRYPTO_ENGINE; do
+            if ! grep -qE "^CONFIG_${sym}=y$" out/.config; then
+              echo "::error title=Missing config::CONFIG_${sym} not enabled after fragment merge"
+              grep -E "^(# )?CONFIG_${sym}[ =]" out/.config || true
+              exit 1
+            fi
+          done
+          echo "cepheus fragment applied: platform config symbols verified"
 
-      - name: Build Image and modules
+      - name: Build Image, modules and cepheus DTB
         run: |
           set -eo pipefail
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
-            -j"$(nproc)" Image modules 2>&1 | tee "${RUNNER_TEMP}/build.log"
+            -j"$(nproc)" Image modules qcom/sm8150-xiaomi-cepheus.dtb 2>&1 | tee "${RUNNER_TEMP}/build.log"
 
       - name: Report build failure details
         if: failure()
@@ -139,6 +158,35 @@ jobs:
           test -s out/vmlinux
           test -s out/Module.symvers
           test -s out/arch/arm64/boot/Image
+          test -s out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+
+      - name: Validate cepheus DTB with dtbs_check
+        run: |
+          rm -f out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+          if ! make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
+              CHECK_DTBS=1 qcom/sm8150-xiaomi-cepheus.dtb > "${RUNNER_TEMP}/dtbs-check.log" 2>&1; then
+            ERR="$(grep -n -i -m 8 -E 'Error|Warning|additionalProperties|is not a|failed' "${RUNNER_TEMP}/dtbs-check.log" | tr '\n' '|' | cut -c1-2200 | sed 's/%/%25/g; s/\r//g')"
+            TAIL="$(tail -n 12 "${RUNNER_TEMP}/dtbs-check.log" | tr '\n' '|' | cut -c1-1600 | sed 's/%/%25/g; s/\r//g')"
+            echo "::error title=DTBSCheckFailed::${ERR}"
+            echo "::error title=DTBSCheckTail::${TAIL}"
+            cat "${RUNNER_TEMP}/dtbs-check.log"
+            exit 1
+          fi
+          test -s out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+          echo "dtbs_check passed for sm8150-xiaomi-cepheus.dtb"
+
+      - name: Build dummy vendor module
+        run: |
+          set -eo pipefail
+          make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
+            M="${GITHUB_WORKSPACE}/vendor_modules/cepheus_dummy" modules \
+            2>&1 | tee "${RUNNER_TEMP}/vendor-module.log"
+          test -s vendor_modules/cepheus_dummy/cepheus_dummy.ko
+
+      - name: Check vendor module only uses KMI symbols
+        run: |
+          sh scripts/check_kmi_symbols.sh vendor_modules/cepheus_dummy/cepheus_dummy.ko \
+            "${KERNEL_DIR}/gki/aarch64/symbols"
 
       - name: Upload diagnostics (always)
         if: always()
@@ -163,8 +211,22 @@ jobs:
           ( cd out && find . -name '*.ko' -print ) > "${RUNNER_TEMP}/ko-list.txt"
           echo "module count: $(wc -l < "${RUNNER_TEMP}/ko-list.txt")"
           tar -C out -czf "dist/modules-${KVER}.tar.gz" -T "${RUNNER_TEMP}/ko-list.txt"
+          cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb \
+            "dist/sm8150-xiaomi-cepheus-${KVER}.dtb"
+          mkdir -p dist/vendor_modules
+          cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
+          # Vendor ramdisk fragment (modules overlay for vendor_boot):
+          # /lib/modules/cepheus_dummy.ko + /lib/modules/modules.load, read by
+          # Android first-stage init.
+          VR="${RUNNER_TEMP}/vendor_ramdisk"
+          rm -rf "${VR}"
+          mkdir -p "${VR}/lib/modules"
+          cp vendor_modules/cepheus_dummy/cepheus_dummy.ko "${VR}/lib/modules/"
+          printf '%s\n' 'cepheus_dummy.ko' > "${VR}/lib/modules/modules.load"
+          ( cd "${VR}" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 ) \
+            > "dist/vendor-ramdisk-modules-${KVER}.cpio.gz"
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
-          ls -lh dist
+          ls -lh dist dist/vendor_modules
 
       - name: Write job summary
         run: |
@@ -175,6 +237,8 @@ jobs:
             echo "- kernel.release: \`$(cat out/include/config/kernel.release)\`"
             echo "- BakaSU: \`CONFIG_KSU=y\`, hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`"
             echo "- image: \`Image-${KVER}\`"
+            echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
+            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor-ramdisk-modules-${KVER}.cpio.gz\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload artifacts
