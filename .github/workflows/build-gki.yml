@@ -159,7 +159,9 @@ jobs:
           cp out/arch/arm64/boot/Image "dist/Image-${KVER}"
           cp out/System.map "dist/System.map-${KVER}"
           cp out/.config "dist/config-${KVER}"
-          find out -name '*.ko' -print > "${RUNNER_TEMP}/ko-list.txt"
+          # List paths relative to out/ (tar -C out extracts them relative to out)
+          ( cd out && find . -name '*.ko' -print ) > "${RUNNER_TEMP}/ko-list.txt"
+          echo "module count: $(wc -l < "${RUNNER_TEMP}/ko-list.txt")"
           tar -C out -czf "dist/modules-${KVER}.tar.gz" -T "${RUNNER_TEMP}/ko-list.txt"
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
           ls -lh dist
