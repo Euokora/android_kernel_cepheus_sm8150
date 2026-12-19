@@ -82,3 +82,9 @@
   5. `drivers/kernelsu/preinit/runner/runner.c` 缺 `uapi/supercall.h` → 发现 BakaSU 顶层 `uapi/` 依赖（规则 13 阻塞，
      见 memory/blockers/bakasu-uapi-headers-license.md，等待用户确认）。
 - 已验证项：`out/include/config/kernel.release` == `6.18.39-Euokora-<12位 HEAD>`（CI 实测通过）。
+
+## BakaSU uapi 头文件（规则 13 报告 → 用户确认）
+
+- 规则 13 报告与用户确认记录：`memory/decisions/2026-12-19-bakasu-uapi-headers.md`。
+- `drivers/kernelsu/include/uapi`（10 字节残留文件）替换为目录，内含 6 个原样头文件
+  （app_profile/feature/ksu/selinux/sulog/supercall，SPDX 均为 GPL-2.0-only WITH Linux-syscall-note）。

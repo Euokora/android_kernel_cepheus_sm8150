@@ -19,6 +19,9 @@
    - 不引入 KPM 相关源码与配置项。
    - 经检查，BakaSU 当前 main 分支（commit 07ca95c7633ef9eacdad4690c25487610b5720ef）的 `kernel/Kconfig`、`kernel/Kbuild`、`kernel/Makefile` 中不存在 KPM 配置项，无需额外关闭。
 
-4. **仅接入 BakaSU 的 `kernel/` 目录（GPL-2.0-only）。**
-   - `kernel/` 以外部分（manager、userspace、uapi 等）为 GPL-3.0-or-later，不得进入内核树。
+4. **接入 BakaSU 的 `kernel/` 目录（GPL-2.0-only）及其编译必需的顶层 `uapi/` 6 个头文件。**
+   - `kernel/` 以外部分（manager、userspace 等）为 GPL-3.0-or-later，不得进入内核树。
+   - 顶层 `uapi/*.h`（app_profile/feature/ksu/selinux/sulog/supercall）虽在 kernel/ 外、README 概括称 GPL-3.0，
+     但逐文件 SPDX 为 `GPL-2.0-only WITH Linux-syscall-note`，与内核兼容；经规则 13 报告并由用户确认后纳入
+     `drivers/kernelsu/include/uapi/`，见 `2026-12-19-bakasu-uapi-headers.md`。
    - 详细核实记录见 `memory/discoveries/bakasu-integration.md`。
