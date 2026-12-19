@@ -148,3 +148,27 @@
   - EA8076 panel 驱动评审（未合入）：https://lists.freedesktop.org/archives/dri-devel/2025-July/516761.html
   - UniXNU-cepheus 实测记录（panel/touch 字符串）：https://github.com/didazhiqian/UniXNU-cepheus1
 - Windows 触摸缺陷：[W1] `Status.md` “Future Development: Improve the multi-finger input experience of the touch driver.”；2 点上限与关屏断电失效另见项目简报（`project.md` 触摸模块参考边界）。
+
+## 6. 补充交叉验证（2026-12-20，qaz6750/linux-downstream 主线 cepheus 分支）
+
+- 来源：`qaz6750/linux-downstream` 分支 `linux-xiaomi-6.18.y`（tip `01df741146fe`，Linux 6.18.44 之上约 75 个 cepheus/raphael 补丁）与 `linux-xiaomi-7.1.y`（`37c7d8e08ece`）；完整摘录见 `memory/discoveries/qaz6750-mainline-cepheus.md`，项目清单见 `memory/references/qaz6750-projects.md`。以下仅列对 §1–§4 的修正/新增。
+- **NFC（修正 §1/§2.6 计划）**：主线分支改用通用 `nxp,nxp-nci-i2c`（`&i2c9` 0x28，IRQ `<47 IRQ_TYPE_EDGE_RISING>`，`enable-gpios = <&tlmm 103>`，`firmware-gpios = <&tlmm 48>`）；提交 `2340c1722e3e` 把 enable 从 41 改为 **103**（“按 downstream Xiaomi 硬件配置”）。本地 ACK 6.18 已有 `nxp-nci` 驱动与 `nxp,nci.yaml`（支持 enable/firmware-gpios），无需新写 binding。初版“倾向 41 / 新写 qcom,nq-nci binding”暂被取代，等待用户确认（B3）。
+- **UFS ICE（修正 §1/§3.1）**：主线分支 `81ef5b187bdc` 采用 `ice: crypto@1d90000`（`compatible = "qcom,sm8150-inline-crypto-engine", "qcom,inline-crypto-engine"`）+ UFS 节点 `qcom,ice = <&ice>`，并在 in-tree `qcom,inline-crypto-engine.yaml` 追加 sm8150 兼容项（`f049d1e694c6`）；与 `project.md` 阶段 2 简报一致，B2 推荐由 A 改为 B（待用户确认）。
+- **Modem（修正 §4 第 8 项）**：IPA v4.1 已有主线外可工作补丁 `cd78d75620df`（1195 行：`ipa_data-v4.1.c`、`reg/ipa_reg-v4.1.c`、`qcom,sm8150-ipa`、`qcom,ipa.yaml` 更新），不再是“无任何支持”；但 Android RIL/QMI 栈与固件仍复杂，工作量高。
+- **音频（更新 §2.5）**：主线分支新增 176 行的 `sound/soc/qcom/sm8150.c`（`qcom,sm8150-sndcard`）、`sm8150-wcd9340.dtsi`（slim217,250，IRQ TLMM123，`reset-gpios = <&tlmm 143>`）、APR/`q6afe`/`q6asm`/`q6adm` 与 slimbus 节点、CS35L41 配置（`&i2c4` 0x40，IRQ TLMM10 level-low，reset TLMM89，VA=`s4a_1p8`/VP=`vph_pwr`，boost 4000mA/1000nH/15uF）；其最新提交 `df60108000ee` 删除了全部麦克风配置。说明扬声器路径有先例，风险仍高（ADSP 固件/SoC dtsi 增补）。
+- **传感器（维持未决）**：`sm8150-xiaomi-cepheus.dts`（6.18.y 与 7.1.y 相同）无任何传感器/IIO 节点，`remoteproc_slpi` 为 `disabled`；主线 cepheus 移植未解决 AP 侧传感器（B4 维持）。
+- **SoC 级缺口**：qaz 的 `sm8150.dtsi` 为 5925 行（本地 ACK 6.18.39 为 5406 行），增补含 `uart13`、`refgen: regulator@88e7000`（`qcom,sm8150-refgen-regulator`）、APR/WCD9340/slimbus、`ipa@1e00000`、`cci0/cci1/camss@ac65000`、standalone ICE；阶段 2 只应纳入启动必需项。
+- **板级数值交叉核对（与 4.14 一致项/新项）**：
+  - reserved-memory：`tz_mem@86200000/0x5500000`、`adsp_mem@8be00000/0x2200000`、`mpss_mem@8e000000/0x9600000`、`venus_mem@97600000/0x500000`、`slpi_mem@97b00000/0x1400000`、`ipa_fw_mem@98f00000/0x10000`、`ipa_gsi_mem@98f10000/0x5000`、`gpu_mem@98f15000/0x2000`、`spss_mem@99000000/0x100000`、`cdsp_mem@99100000/0x1400000`、`cdsp_sec_mem@a4c00000/0x3c00000`、`rmtfs_mem@fe101000/0x300000`（client-id 1，vmid 15）、`ramoops@a1600000/0x800000`。
+  - 机型标识：`qcom,msm-id = <339 0x20000>`、`qcom,board-id = <37 0>`、`compatible = "xiaomi,cepheus", "qcom,sm8150-cdp", "qcom,sm8150"`；为上游 binding `qcom,sm8150`/`qcom,sm8150-cdp` 所需。
+  - 固定 regulator：`vreg_disp_vci`（TLMM21）、`vreg_touch_vddio`（TLMM84）、`vreg_vdd_boost`（pm8150b gpio5，always-on）、`vreg_s4a_1p8`、`vph_pwr`。
+  - 电池 `simple-battery`：`3200000` uAh / `12300000` uWh / 3.4–4.4 V（与 4.14 `f1-atl-3300mah` 的 3300 mAh 有出入，需真机核对；不直接采纳）。
+  - 触控：`&i2c17` 0x49，`avdd = vreg_l1c_1p8`（与 4.14 `pm8150l_l1` 对应），`vdd = vreg_touch_vddio`，reset TLMM12，IRQ TLMM122 0x2008，固件名/配置同 4.14。
+  - 面板：`samsung,ea8076-f1mp`，reset TLMM6，vddio `l14a_1p8`、vcie `vreg_disp_vci`、vci `l13a_2p7`，dsi phy vdds `l5a_0p875`，4 lane。
+  - WiFi：`vdd-0.8-cx-mx = vdda_wcss_pll`、`vdd-1.8-xo = l7a_1p8`、`vdd-1.3-rfa = l2c_1p3`、`vdd-3.3-ch0 = l11c_3p3`、`qcom,calibration-variant = "xiaomi_cepheus"`。
+  - BT：`qcom,wcn3998-bt` @ uart13（`GIC_SPI 585` + `tlmm 46`），`vddio=l1a_0p75`、`vddxo=l7a_1p8`、`vddrf=l2c_1p3`、`vddch0=l11c_3p3`，`max-speed = <3200000>`。
+  - 无线充：`idt,p9220` @ `&i2c4` 0x3b，IRQ TLMM90 edge-falling，`enable-gpios = <&tlmm 104 GPIO_ACTIVE_LOW>`，`power-good-gpios = <&pm8150b_gpios 7>`；SMB1390 注释 @ i2c4 0x10。
+  - 触感：`pm8150b_haptics` vmax 2800mV、play-rate 5102us、wf_0 vmax 3600mV、pattern `[3e 3e]`、brake `[02 01 00 00]`。
+  - 固件路径：`qcom/sm8150/xiaomi/cepheus/{adsp,cdsp,modem}.mbn`、`a640_zap.mbn`；`remoteproc_slpi` disabled。
+  - 6.6 历史状态（`qaz6750/kernel_linux_6.6` README）：WiFi 可用、BT 大概率不可用、触摸需开机持续点屏、亮度撕裂（`dsi_err_worker: status=5`）、声音完全不可用、Type-C 慢充且模式切换不全——作为风险历史参考，不代表 6.18/7.1 现状。
+- **不可照搬项**：`fts_521/` 为 4.14 下游驱动原样移植（约 3.8 万行）；panel/idtp9220/haptics/sm8150 machine/tfa9872/qcom_fg 无 yaml binding；`cepheus_defconfig` 为单体主线 defconfig（非 GKI fragment）。
