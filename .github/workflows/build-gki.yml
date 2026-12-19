@@ -85,8 +85,18 @@ jobs:
 
       - name: Build Image and modules
         run: |
+          set -eo pipefail
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
             -j"$(nproc)" Image modules 2>&1 | tee "${RUNNER_TEMP}/build.log"
+
+      - name: Report build failure details
+        if: failure()
+        run: |
+          TAIL="$(tail -n 25 "${RUNNER_TEMP}/build.log" 2>&1 | tr '\n' '|' | cut -c1-1600 | sed 's/%/%25/g; s/\r//g')"
+          OUTLS="$(ls out 2>&1 | tr '\n' ',')"
+          BOOTLS="$(ls out/arch/arm64/boot 2>&1 | tr '\n' ',')"
+          echo "::error title=BuildDiagnostics::OUT=[${OUTLS}] BOOT=[${BOOTLS}]"
+          echo "::error title=BuildLogTail::${TAIL}"
 
       - name: Check kernel.release matches expected
         run: |
