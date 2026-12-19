@@ -97,3 +97,13 @@
 - 官方接入路径仅涉及 BakaSU `kernel/`（GPL-2.0-only）→ 允许继续。
 - 采用 Tracepoint Syscall Redirect hook（GKI 2.0 默认），不改动内核源码树中 `kernel/`、`fs/` 等既有文件；仅新增 `drivers/kernelsu/` 与 `drivers/Makefile`、`drivers/Kconfig` 各一行。
 - 需对 BakaSU `kernel/Kbuild` 做最小适配：去掉对 `.git` 的检查与 `git fetch --unshallow`，把版本号固定为克隆时上游的值（详见后续 decisions 记录）。
+
+## 更正与补充（2026-12-19 构建暴露）
+
+- **官方集成不止 kernel/**：上游 `kernel/include/uapi` 是指向仓库顶层 `uapi/` 的符号链接（`../../uapi`），
+  `kernel/` 内 17 处 `#include "uapi/..."` 依赖顶层 `uapi/` 的 6 个头文件
+  （`app_profile.h`、`feature.h`、`ksu.h`、`selinux.h`、`sulog.h`、`supercall.h`）。
+- 这 6 个文件虽在 `kernel/` 外、README 概括称 GPL-3.0-or-later，但**每个文件头均有逐文件 SPDX
+  `GPL-2.0-only WITH Linux-syscall-note`**（标准内核 UAPI 许可），与 GPL-2.0-only 内核兼容。
+- Windows 上 `cp -r` 未保留该符号链接，`drivers/kernelsu/include/uapi` 目前是 10 字节普通文件，导致 CI
+  编译 `preinit/runner/runner.c` 失败。详细报告与待确认方案见 `memory/blockers/bakasu-uapi-headers-license.md`。

@@ -68,3 +68,17 @@
   - 全固定 bundle 留档：`E:/Cepheus/ack-6.18-baseline-and-commits-2026-12-19.bundle`（284 MB）
   - 仓库 pack 约 286 MB（97567 objects），首次 push 预计小于 2 GiB 单次限制
 - 待用户执行：在项目根目录 `git push -u origin main`（会触发 build-gki workflow）
+
+## CI 迭代记录（SHA-256 仓库 + 首次 GKI 构建）
+
+- 推送：`git push -u origin main` 成功（sha256→sha256，~1m40s）。
+- 仓库是 GitHub SHA-256 对象格式：本地经 `fast-export | fast-import` 转换为 sha256（旧 sha1 `.git` 备份在
+  `E:/Cepheus/root-repo-sha1-backup-2026-12-19.git`），并修复 fast-import 丢弃的 13 个小写大小写冲突路径。
+- workflow 修复链（每次均单一诊断原因后修复）：
+  1. `actions/checkout@v4` 不支持 sha256 仓库 → 升级 `@v7`；
+  2. 默认 shell 无 pipefail，`make ... | tee` 掩盖构建失败 → 显式 `set -eo pipefail` 并加失败注解诊断；
+  3. 验证 banner 的 `strings | grep -m1` SIGPIPE → 改为直接 `grep -a -o` + `head -n1`；
+  4. `scripts/gendwarfksyms` 缺 `dwarf.h` → apt 增加 `libdw-dev`；
+  5. `drivers/kernelsu/preinit/runner/runner.c` 缺 `uapi/supercall.h` → 发现 BakaSU 顶层 `uapi/` 依赖（规则 13 阻塞，
+     见 memory/blockers/bakasu-uapi-headers-license.md，等待用户确认）。
+- 已验证项：`out/include/config/kernel.release` == `6.18.39-Euokora-<12位 HEAD>`（CI 实测通过）。
