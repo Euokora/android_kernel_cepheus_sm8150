@@ -60,3 +60,11 @@
   1157 个 100755、86 个 120000（Windows NTFS 无法表达 exec/symlink）。
 - `scripts/verify_kernel_tree.sh` 第 6 项改为"ack-6.18/.git 或根仓库跟踪 ack-6.18/Makefile"二选一；
   workflow `KERNEL_DIR: ack-6.18`；`scripts/setlocalversion` 判定条件适配子目录内核树。
+
+## 布局 B 落地提交
+
+- 根仓库 `main` 分支提交 `1d3d94327`：`repo: import ACK 6.18.39 kernel tree under ack-6.18 (layout B) — tree verification PASS`
+  - `ack-6.18/` 92028 条目纳入根仓库（90785 100644 / 1157 100755 / 86 120000），blob/mode 与上游 index 完全一致
+  - 全固定 bundle 留档：`E:/Cepheus/ack-6.18-baseline-and-commits-2026-12-19.bundle`（284 MB）
+  - 仓库 pack 约 286 MB（97567 objects），首次 push 预计小于 2 GiB 单次限制
+- 待用户执行：在项目根目录 `git push -u origin main`（会触发 build-gki workflow）
