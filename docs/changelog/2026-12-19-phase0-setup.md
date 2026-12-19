@@ -88,3 +88,20 @@
 - 规则 13 报告与用户确认记录：`memory/decisions/2026-12-19-bakasu-uapi-headers.md`。
 - `drivers/kernelsu/include/uapi`（10 字节残留文件）替换为目录，内含 6 个原样头文件
   （app_profile/feature/ksu/selinux/sulog/supercall，SPDX 均为 GPL-2.0-only WITH Linux-syscall-note）。
+
+## CI 构建最终通过（阶段 0 步骤 11 完成）
+
+- 运行：run 50499836113（commit `bcc4bc1e38ed`），结论 **success**（job 155820501158，耗时约 23 分钟，2 个 artifact）。
+- 全部步骤成功：Checkout → Free disk space → Install deps（含 libdw-dev）→ Download AOSP clang-r639965 →
+  Resolve version → gki_defconfig（断言 CONFIG_KSU=y / TRACEPOINT / SUSFS unset）→
+  Build `Image modules`（`set -eo pipefail`）→ kernel.release 校验 → UTS_RELEASE + Image banner 校验 →
+  产物存在 → KMI 符号表未变 → 收集并上传 artifact。
+- 产物：`kernel-6.18.39-Euokora-bcc4bc1e38ed`（62,878,610 bytes，含 Image/System.map/config/modules tar/build log），
+  另有 `diagnostics-*`（诊断文件）。
+- 关键验证结果（CI 实测）：
+  - `out/include/config/kernel.release` = `6.18.39-Euokora-bcc4bc1e38ed`（命名规则生效）；
+  - Image 内 `Linux version 6.18.39-Euokora-bcc4bc1e38ed` 匹配；
+  - `gki/aarch64/symbols` 无改动；
+  - modules 构建（含 modpost）通过，无未解析符号导致失败。
+- 备注：期间修复的构建/CI 问题依次为：actions/checkout sha256 支持(@v7)、pipefail 显式开启、
+  banner 校验 SIGPIPE、libdw-dev（dwarf.h）、BakaSU uapi 头文件（规则 13 用户确认）、artifact tar 路径前缀。
