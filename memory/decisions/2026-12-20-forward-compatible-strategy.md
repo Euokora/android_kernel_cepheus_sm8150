@@ -2,6 +2,7 @@
 
 - 日期：2026-12-20
 - 状态：**提案，待用户确认**（只约束后续阶段的代码/DT 组织方式；在用户确认前不改 `ack-6.18/`、`device/`、`vendor_modules/`）
+- **2026-12-20 用户答复后修订**：P6（主线/UEFI 旁轨）**取消**，专注 ACK；P1 仅保留作为事实/结构参照；允许修改树内驱动（质量门禁不变）；P4/P5/P7 范围限 ACK 版本升级。以 `memory/decisions/2026-12-20-ack-only-max-hardware-policy.md` 为准。
 - 触发：用户指出 `github.com/qaz6750` 还有值得参考的项目，并明确要求“如果要往更高版本的内核推进依然能跟上”
 - 依据：`memory/references/qaz6750-projects.md`、`memory/discoveries/qaz6750-mainline-cepheus.md`
 
