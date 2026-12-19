@@ -34,3 +34,20 @@
 1. `memory/blockers/github-repo-layout.md` — GitHub 仓库如何承载 ack-6.18 源码（根仓库 vs 内核仓库）
 2. `memory/blockers/kernel-naming-confirmation.md` — 内核版本命名的实现方式与短哈希长度（12/16）
 3. `memory/blockers/actions-build-plan.md` — Actions 构建路线（Kleaf / make+clang / 两者）与 workflow 写入确认
+
+## 内核版本命名规则（用户确认：12 位、实现方式由我决定）
+
+- ack-6.18 commit `70140cc59`：`scripts/setlocalversion` 增加工程专属分支——
+  在 kernel 树 git 根目录构建时输出 `6.18.39-Euokora-<HEAD 前12位>`；子目录/--no-local/非 git 调用保持上游逻辑。
+- 本地验证：根目录 → `6.18.39-Euokora-f9f3f8b035b6`；子目录/--no-local → 上游回退；`sh -n` 语法 OK。
+- 决策记录：`memory/decisions/2026-12-19-kernel-naming.md`。
+
+## Actions 构建（用户确认：按推荐路线）
+
+- 路线：make + AOSP 预编译 clang（`clang-r639965`，稀疏检出）+ `LLVM=1`，
+  `gki_defconfig` → `Image modules`，断言 `kernel.release` 与 Image banner 为 `6.18.39-Euokora-<12位>`，
+  校验 `CONFIG_KSU=y`、`CONFIG_KSU_TRACEPOINT_HOOK=y`、`# CONFIG_KSU_SUSFS is not set`、KMI 符号表未改动。
+- workflow 已写入 `.github/workflows/build-gki.yml`（artifact 名 `kernel-<KVER>`）。
+  预计磁盘 15–25 GB、25–50 分钟（用户已确认）。
+- 决策记录：`memory/decisions/2026-12-19-actions-build-route.md`。
+- 阻塞：workflow 的 `KERNEL_DIR: .` 依赖 GitHub 仓库布局（见 blockers/github-repo-layout.md），布局确认前无法实际运行。

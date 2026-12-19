@@ -1,30 +1,40 @@
-# 阻塞/待确认：GitHub 仓库如何承载 ack-6.18 源码
+# 阻塞/待确认：GitHub 仓库布局（根仓库 vs 内核仓库）
 
 - 日期：2026-12-19
-- 状态：等待用户决策
-- 影响：首次 push、GitHub Actions 检出方式
+- 状态：等待用户选择方案
+- 更新：用户已把 https://github.com/Euokora/android_kernel_cepheus_sm8150 设为公开并拥有完全控制权；
+  `git ls-remote origin` 返回空（仓库存在但没有任何分支/提交，尚无 push）。
 
-## 现状
+## 技术约束
 
-- 远程仓库 `https://github.com/Euokora/android_kernel_cepheus_sm8150` 目前返回 404（未创建或不可见）。
-- 项目根目录 `E:/Cepheus/android_kernel_cepheus_sm8150` 是本地 git 仓库（AEBC08 身份，origin 已指向上述 URL）。
-- `ack-6.18/` 是独立的浅克隆 git 仓库（保留 `.git` 与基线 commit `af886cd3...`，其上已有新 commit `f9f3f8b03`）。
-- git 不允许外层仓库跟踪内嵌仓库里的文件（`git add -f ack-6.18/<file>` 会被静默忽略，只能得到 gitlink，clone 后没有内核源码）。
-  因此若根仓库直接推送到 GitHub，Actions 检出后将拿不到 ack-6.18/ 的源码。
+- `ack-6.18/` 是独立浅克隆仓库（`.git` + 基线 `af886cd3...`，新提交 `f9f3f8b03`、`70140cc59`），规则 2a 要求保留其 `.git`。
+- git 不支持外层仓库跟踪内嵌仓库中的文件（`git add -f ack-6.18/<file>` 会被忽略，只能得到无内容的 gitlink）。
+- 因此"根仓库直接 push + ack-6.18 目录内容在 GitHub 上可被 Actions 使用"无法同时成立。
 
-## 可选方案
+## 方案 A（推荐）：GitHub 仓库 = 内核仓库
 
-- 方案 A（单内核仓库，推荐）：GitHub 仓库即内核仓库。把 `ack-6.18/.git` 的 remote 设为该 GitHub 仓库，
-  由用户从 ack-6.18/ 推送基线 + 我们的提交；工作区根下的 `device/`、`vendor_modules/`、`scripts/`、`.github/`、
-  `memory/`、`docs/` 需要纳入同一仓库（即放在 ack-6.18/ 内对应路径，或仅 meta 资料留在外部根目录）。
-  - 优点：与"先推基线引用、再推新 commit"的 2 GiB 分步推送提示吻合；Actions 直接使用仓库内内核源码。
-  - 缺点：与 project.md 中 `ack-6.18/` 作为工作区子目录的目录图不一致，需要明确这些目录在仓库内的实际路径。
-- 方案 B（根仓库包含内核源码，需调整 .git 结构）：把 ack-6.18 工作树内容作为根仓库普通文件提交。
-  与规则 2a"ack-6.18/.git 必须保留浅克隆基线"冲突，除非用户明确同意改变 `.git` 布局（例如把 ack-6.18/.git 上移/改用 GIT_DIR 方案），不推荐。
-- 方案 C（仅元数据仓库）：根仓库只提交 memory/docs/scripts/device/vendor_modules，ack-6.18/ 被 .gitignore 忽略。
-  Actions 无法从仓库内取得内核源码，违反"workflow 只能使用仓库内已提交的 ack-6.18/ 源码"。
+- 把工作区根下的项目资产移入 `ack-6.18/`（内核树相邻新增目录，不改动任何内核源码文件）：
+  `device/`、`vendor_modules/`、`scripts/`、`memory/`、`docs/`、`references/`、`.github/`、`.gitignore`、`project.md`。
+- `ack-6.18` 的 remote origin 指向 GitHub 仓库；由用户从 ack-6.18 推送基线 commit + 新 commit（可分批推送以避开 2 GiB 限制）。
+- 好处：规则 2/2a/2b 全部保留；GitHub 仓库根即内核树根，`//common:kernel_aarch64` 类 Kleaf 目标、`.github/workflows/build-gki.yml`
+  （`KERNEL_DIR: .`）天然可用；后续 Kleaf 的 device/ 目录约定也吻合。
+- 代价：workspace 根目录只剩 project.md 与 ack-6.18/；push 实际在 ack-6.18/ 内执行（与"不在 ack-6.18 内 push、项目根目录 push"
+  字面不符，需用户确认把 ack-6.18 视作项目根）。
 
-## 当前临时处理
+## 方案 B：根仓库 = GitHub 仓库（保持 project.md 目录图）
 
-- 根仓库 `.gitignore` 暂时忽略 `/ack-6.18/`，避免误提交 gitlink。
-- 等待用户确认采用方案 A 还是其他布局后再调整。
+- 把 `ack-6.18` 变为根仓库内的普通目录：需要移除 `ack-6.18/.git`（可先 `git bundle create` 留档基线历史），
+  根仓库一次提交全部内容；push 在项目根目录执行，workflow 用 `KERNEL_DIR: ack-6.18`。
+- 代价：违反规则 2a（ack-6.18/.git 保留浅克隆基线）与"基线 commit 保持上游 author/hash 单独推送"的设想，需用户明确豁免；
+  GitHub 历史中不再有上游 ACK 的基线 commit（只有首个合并提交）。
+
+## 方案 C：双分支（main=根仓库，kernel 分支=ack-6.18）
+
+- 同一 GitHub 仓库推两个分支；workflow 在 main 上通过 actions/checkout 检出同一仓库的 kernel 分支到 ack-6.18/。
+- 代价：workflow 中需 fetch 内核源码（虽然是本仓库自己的分支），与"workflow 只能使用仓库内已提交的源码、不 fetch"
+  的字面要求有摩擦，Kleaf 目标也较别扭；不推荐。
+
+## 当前临时状态
+
+- 根仓库暂以 `.gitignore` 忽略 `/ack-6.18/`，workflow 暂存在根仓库 `.github/workflows/build-gki.yml`（`KERNEL_DIR: .`）。
+- 用户确认方案后按所选布局调整目录、workflow 文件位置与 git 配置。
