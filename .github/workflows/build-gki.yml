@@ -91,11 +91,15 @@ jobs:
       - name: Verify release string and build outputs
         run: |
           RELEASE="$(cat out/include/config/kernel.release)"
-          echo "kernel.release: ${RELEASE}"
+          echo "expected release : ${KVER}"
+          echo "kernel.release   : ${RELEASE}"
           test "${RELEASE}" = "${KVER}"
           grep -q "UTS_RELEASE \"${KVER}\"" out/include/generated/utsrelease.h
-          strings out/arch/arm64/boot/Image | grep -m1 '^Linux version '
-          strings out/arch/arm64/boot/Image | grep -q "Linux version ${KVER} "
+          # Search the image directly (no pipe: pipefail + grep -m1 would make
+          # the upstream strings process fail with SIGPIPE).
+          BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image)"
+          echo "image banner     : ${BANNER}"
+          test "${BANNER}" = "Linux version ${KVER}"
           test -s out/vmlinux
           test -s out/Module.symvers
           test -s out/arch/arm64/boot/Image
