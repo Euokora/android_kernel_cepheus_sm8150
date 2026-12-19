@@ -76,3 +76,13 @@ Linux 上游树中存在 13 对仅大小写不同的路径，NTFS 上只能落�
 ## 注意
 
 - `build.config.gki.aarch64`、`build.config.gki`、`build.config.common` 在 ACK 6.18 中已是废弃桩文件（source 即报错退出），Kleaf 构建不再 source 它们；构建配置需查 Kleaf/Bazel 规则。
+
+## 布局变更（2026-12-19 晚些时候，方案 B 定案）
+
+- 用户选择"根仓库 = GitHub 仓库"布局，`ack-6.18/.git` 已在导出 bundle 与补丁后移除：
+  - bundle：`E:/Cepheus/ack-6.18-baseline-and-commits-2026-12-19.bundle`（浅克隆导致 bundle 无法直接 clone，需配合 upstream 浅克隆恢复）
+  - 补丁：`docs/patches/0001-*.patch`、`docs/patches/0002-*.patch`
+- 此后 `ack-6.18/` 作为项目根仓库的普通目录跟踪；基线 commit 仍为 `af886cd3b23be3b19c732d788e40124fb196c29d`
+  （上游 https://android.googlesource.com/kernel/common 分支 android17-6.18）。
+- 13 对大小写冲突路径、1157 个 100755 脚本、86 个符号链接的 index 元数据（blob/mode）从上游 index 精确恢复，
+  保证 Linux 检出后的文件树与上游逐字节一致（92028 个条目）。

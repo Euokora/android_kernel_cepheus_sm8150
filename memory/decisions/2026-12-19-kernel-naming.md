@@ -46,3 +46,11 @@ $ sh -n scripts/setlocalversion                          # 语法 OK
 - GitHub Actions 首次构建后需核对：`strings Image | grep 'Linux version'` 或构建产物版本字符串为 `6.18.39-Euokora-<12位>`。
 - 若后续切换到 Kleaf：Kleaf 会用 `setlocalversion` 输出拼接自己的 STABLE_SCMVERSION/CONFIG_LOCALVERSION，
   届时需要复核最终 release 字符串是否仍严格符合本格式，必要时在 Kleaf 参数层（`--local_version`）对齐。
+
+## 补充（方案 B 定案后）
+
+- 判定条件改为：`srctree` 位于某个 git 工作树内（`git rev-parse --git-dir` 成功）且本身是内核树根
+  （存在含 `^VERSION = ` 与 `^PATCHLEVEL = ` 的 `Makefile`）。不再要求 srctree == git top-level，
+  因为内核树现位于根仓库的 `ack-6.18/` 子目录。提交 ID 取自根仓库 HEAD。
+- 适配后本地测试：`scripts/setlocalversion ack-6.18` → `6.18.39-Euokora-<根仓库 HEAD 12位>`；
+  `scripts/setlocalversion ack-6.18/drivers/kernelsu` → 上游回退逻辑（不受影响）。

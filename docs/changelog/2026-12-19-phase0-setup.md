@@ -51,3 +51,12 @@
   预计磁盘 15–25 GB、25–50 分钟（用户已确认）。
 - 决策记录：`memory/decisions/2026-12-19-actions-build-route.md`。
 - 阻塞：workflow 的 `KERNEL_DIR: .` 依赖 GitHub 仓库布局（见 blockers/github-repo-layout.md），布局确认前无法实际运行。
+
+## GitHub 仓库布局：方案 B（用户选择）
+
+- 根仓库 = GitHub 仓库；`ack-6.18/` 纳入根仓库跟踪。`ack-6.18/.git` 在备份 bundle（E:/Cepheus/）与
+  `docs/patches/` 后移除（用户豁免规则 2a）。
+- 通过 `git update-index --index-info` 从上游 index 恢复：13 对大小写冲突文件的缺失 blobs、
+  1157 个 100755、86 个 120000（Windows NTFS 无法表达 exec/symlink）。
+- `scripts/verify_kernel_tree.sh` 第 6 项改为"ack-6.18/.git 或根仓库跟踪 ack-6.18/Makefile"二选一；
+  workflow `KERNEL_DIR: ack-6.18`；`scripts/setlocalversion` 判定条件适配子目录内核树。

@@ -99,7 +99,10 @@ else
 	fail "missing key SM8150 sources:$MISSING_KEY"
 fi
 
-# 6. The shallow git baseline inside ack-6.18/ must be preserved.
+# 6. Baseline tracking: ack-6.18 is either its own shallow git clone, or it is
+#    tracked by the project root repository (single-repo layout, chosen
+#    2026-12-19). The baseline commit hash is recorded in
+#    memory/discoveries/kernel-baseline.md in both cases.
 if [ -d "$KDIR/.git" ]; then
 	pass "ack-6.18/.git present"
 	if git -C "$KDIR" rev-parse --git-dir >/dev/null 2>&1; then
@@ -109,8 +112,11 @@ if [ -d "$KDIR/.git" ]; then
 	else
 		fail "ack-6.18/.git is not a readable git repository"
 	fi
+elif git -C "$PROJECT_ROOT" ls-files --error-unmatch ack-6.18/Makefile >/dev/null 2>&1; then
+	ROOT_SHA=$(git -C "$PROJECT_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo "uncommitted")
+	pass "ack-6.18 tracked by the project root repository (HEAD=$ROOT_SHA)"
 else
-	fail "ack-6.18/.git missing (shallow baseline must be preserved)"
+	fail "ack-6.18 neither has its own .git nor is tracked by the project root repository"
 fi
 
 if [ "$FAIL" -eq 0 ]; then

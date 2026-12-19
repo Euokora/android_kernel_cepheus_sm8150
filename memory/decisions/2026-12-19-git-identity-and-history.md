@@ -33,3 +33,10 @@
 
 - 工作区根目录原本只有 project.md，没有 `ack-6.18/`，也不是 git 仓库。本会话按用户指示（"初始化仓库，拉取所需的文件"）创建了项目根仓库并浅克隆了 ack-6.18/。
 - 项目根仓库与 ack-6.18/ 嵌套仓库的关系（GitHub 上提交 ack-6.18 源码的方式）属于待用户确认事项，记录在 `memory/blockers/` 中，不影响本地后续阶段工作。
+
+## 补充（2026-12-19，方案 B 定案后）
+
+- 用户选择 GitHub 仓库布局**方案 B**（根仓库 = GitHub 仓库），明确豁免规则 2a 的"保留 ack-6.18/.git 浅克隆基线"：
+  `ack-6.18/.git` 已在打包 bundle（`E:/Cepheus/ack-6.18-baseline-and-commits-2026-12-19.bundle`）并导出
+  `docs/patches/` 后移除，`ack-6.18/` 作为根仓库普通目录提交。详见 `2026-12-19-github-layout-option-b.md`。
+- 其余身份/历史规则不变：新提交 author/committer 为 AEBC08 <743727279@qq.com>；不自动 push；push 由用户在项目根目录执行。

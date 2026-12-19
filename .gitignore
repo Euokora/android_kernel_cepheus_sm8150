@@ -1,3 +1,2 @@
-# ack-6.18 is an independent shallow git repository (baseline + our commits).
-# It is tracked by its own history; see memory/blockers/github-repo-layout.md.
-/ack-6.18/
+# Build outputs (builds run in GitHub Actions, not locally).
+/out/

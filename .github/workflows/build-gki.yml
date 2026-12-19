@@ -5,10 +5,8 @@ name: build-gki
 # never clones/fetches kernel sources or applies patches at build time. The
 # only download is the AOSP prebuilt clang toolchain.
 #
-# NOTE: KERNEL_DIR assumes this repository root is the kernel tree root
-# (layout "GitHub repo == kernel repo"). If the kernel tree lives in a
-# subdirectory instead, change KERNEL_DIR accordingly; see
-# memory/blockers/github-repo-layout.md.
+# Layout: single repository (project root == GitHub repo root) with the ACK
+# source tree under ack-6.18/. See memory/decisions/2026-12-19-github-layout-option-b.md.
 
 on:
   workflow_dispatch:
@@ -20,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  KERNEL_DIR: .
+  KERNEL_DIR: ack-6.18
   CLANG_VERSION: clang-r639965
   CLANG_BASE_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
 

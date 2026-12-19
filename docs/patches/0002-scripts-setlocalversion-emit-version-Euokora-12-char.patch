@@ -1,0 +1,67 @@
+From 70140cc59e787ede048c481b6c23db3185aee888 Mon Sep 17 00:00:00 2001
+From: AEBC08 <743727279@qq.com>
+Date: Sat, 19 Dec 2026 18:36:54 +0800
+Subject: [PATCH 2/2] =?UTF-8?q?scripts:=20setlocalversion:=20emit=20<versi?=
+ =?UTF-8?q?on>-Euokora-<12-char=20HEAD>=20release=20=E2=80=94=20local=20te?=
+ =?UTF-8?q?st=20passed?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The cepheus GKI 6.18 port requires the kernel release string to be
+exactly <VERSION>.<PATCHLEVEL>.<SUBLEVEL>-Euokora-<12 hex chars of HEAD>
+(e.g. 6.18.39-Euokora-f9f3f8b035b6). Upstream setlocalversion would
+otherwise append CONFIG_LOCALVERSION ("-4k") and scm suffixes.
+
+Add a project branch right after the auto.conf check: when srctree is the
+root of the kernel tree's git checkout (rev-parse --git-dir succeeds and
+--show-prefix is empty), print ${KERNELVERSION}-Euokora-$(rev-parse
+--short=12 HEAD) and exit. Subdirectory/module, --no-local and non-git
+invocations fall through to the unchanged upstream logic. 12 chars is the
+project default and matches upstream's own %.12s convention.
+
+Verified (local, Git Bash, temporary auto.conf):
+- root:       6.18.39-Euokora-f9f3f8b035b6
+- subdir:     upstream fallback (unchanged)
+- --no-local: upstream fallback (unchanged)
+- sh -n scripts/setlocalversion: OK
+- full build / uname -r check: pending GitHub Actions
+
+Quality self-check:
+- error paths: git failures guarded with "|| true", fall back to upstream
+- no hardcoded hash or version: derived from git at build time
+- no DT / KMI / driver code touched; no new exported symbols
+---
+ scripts/setlocalversion | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/scripts/setlocalversion b/scripts/setlocalversion
+index c13fe6e58..22757c6ae 100755
+--- a/scripts/setlocalversion
++++ b/scripts/setlocalversion
+@@ -191,6 +191,22 @@ if ! test -e ${objtree}/include/config/auto.conf; then
+ 	exit 1
+ fi
+ 
++# cepheus-gki-6.18: deterministic kernel release naming.
++# Upstream composes the release from localversion files, CONFIG_LOCALVERSION,
++# LOCALVERSION and git. This project requires exactly
++#   <KERNELVERSION>-Euokora-<12 hex chars of HEAD>
++# e.g. 6.18.39-Euokora-a1b2c3d4e5f6
++# Applied only when the build runs from the root of the kernel tree's git
++# checkout; subdirectory/module and --no-local invocations keep upstream
++# behaviour.
++euokora_gitdir=$(git -C "$srctree" rev-parse --git-dir 2>/dev/null || true)
++euokora_prefix=$(git -C "$srctree" rev-parse --show-prefix 2>/dev/null || true)
++if [ -n "${euokora_gitdir}" ] && [ -z "${euokora_prefix}" ]; then
++	euokora_commit=$(git -C "$srctree" rev-parse --short=12 HEAD)
++	echo "${KERNELVERSION}-Euokora-${euokora_commit}"
++	exit 0
++fi
++
+ # version string from CONFIG_LOCALVERSION
+ config_localversion=$(sed -n 's/^CONFIG_LOCALVERSION=\(.*\)$/\1/p' ${objtree}/include/config/auto.conf)
+ 
+-- 
+2.55.0.windows.3
+
