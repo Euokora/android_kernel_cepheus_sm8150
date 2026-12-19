@@ -104,7 +104,9 @@ jobs:
       - name: Check UTS_RELEASE and Image banner
         run: |
           grep -q "UTS_RELEASE \"${KVER}\"" out/include/generated/utsrelease.h
-          BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image)"
+          # grep -o on a binary may match several times inside one very long
+          # line; keep only the first match, and tolerate SIGPIPE from head.
+          BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image | head -n 1 || true)"
           {
             echo "UTS_HEADER=$(grep UTS_RELEASE out/include/generated/utsrelease.h)"
             echo "BANNER=${BANNER}"
