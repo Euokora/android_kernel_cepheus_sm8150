@@ -103,16 +103,24 @@ jobs:
 
       - name: Check UTS_RELEASE and Image banner
         run: |
-          grep -q "UTS_RELEASE \"${KVER}\"" out/include/generated/utsrelease.h
-          # grep -o on a binary may match several times inside one very long
-          # line; keep only the first match, and tolerate SIGPIPE from head.
-          BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image | head -n 1 || true)"
+          UTS_LINE="$(grep UTS_RELEASE out/include/generated/utsrelease.h 2>&1 || true)"
+          BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image 2>/dev/null | head -n 1 || true)"
+          IMG_SIZE="$(stat -c %s out/arch/arm64/boot/Image 2>/dev/null || echo missing)"
           {
-            echo "UTS_HEADER=$(grep UTS_RELEASE out/include/generated/utsrelease.h)"
+            echo "UTS_HEADER=${UTS_LINE}"
             echo "BANNER=${BANNER}"
+            echo "IMAGE_SIZE=${IMG_SIZE}"
           } >> out/build-diag.txt
+          echo "uts line         : ${UTS_LINE}"
           echo "image banner     : ${BANNER}"
-          test "${BANNER}" = "Linux version ${KVER}"
+          if ! grep -q "UTS_RELEASE \"${KVER}\"" out/include/generated/utsrelease.h; then
+            echo "::error title=UTS mismatch::UTS=[${UTS_LINE}] KVER=[${KVER}]"
+            exit 1
+          fi
+          if [ "${BANNER}" != "Linux version ${KVER}" ]; then
+            echo "::error title=Banner mismatch::BANNER=[${BANNER}] KVER=[${KVER}] IMG_SIZE=[${IMG_SIZE}]"
+            exit 1
+          fi
 
       - name: Check build outputs exist
         run: |
