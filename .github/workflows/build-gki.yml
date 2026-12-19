@@ -88,22 +88,44 @@ jobs:
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
             -j"$(nproc)" Image modules 2>&1 | tee "${RUNNER_TEMP}/build.log"
 
-      - name: Verify release string and build outputs
+      - name: Check kernel.release matches expected
         run: |
           RELEASE="$(cat out/include/config/kernel.release)"
+          {
+            echo "KVER=${KVER}"
+            echo "RELEASE=${RELEASE}"
+            echo "REPO_HEAD=$(git rev-parse HEAD)"
+            echo "KERNEL_DIR=${KERNEL_DIR}"
+          } > out/build-diag.txt
           echo "expected release : ${KVER}"
           echo "kernel.release   : ${RELEASE}"
           test "${RELEASE}" = "${KVER}"
+
+      - name: Check UTS_RELEASE and Image banner
+        run: |
           grep -q "UTS_RELEASE \"${KVER}\"" out/include/generated/utsrelease.h
-          # Search the image directly (no pipe: pipefail + grep -m1 would make
-          # the upstream strings process fail with SIGPIPE).
           BANNER="$(LC_ALL=C grep -a -o -m1 'Linux version [^ ]*' out/arch/arm64/boot/Image)"
+          {
+            echo "UTS_HEADER=$(grep UTS_RELEASE out/include/generated/utsrelease.h)"
+            echo "BANNER=${BANNER}"
+          } >> out/build-diag.txt
           echo "image banner     : ${BANNER}"
           test "${BANNER}" = "Linux version ${KVER}"
+
+      - name: Check build outputs exist
+        run: |
+          ls -l out/vmlinux out/Module.symvers out/arch/arm64/boot/Image >> out/build-diag.txt
           test -s out/vmlinux
           test -s out/Module.symvers
           test -s out/arch/arm64/boot/Image
-          echo "kernel release and outputs verified: ${KVER}"
+
+      - name: Upload diagnostics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics-${{ github.run_id }}
+          path: out/build-diag.txt
+          if-no-files-found: ignore
 
       - name: Verify KMI symbol lists untouched
         run: |
