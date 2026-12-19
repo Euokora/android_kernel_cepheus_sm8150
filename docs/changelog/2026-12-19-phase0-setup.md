@@ -1,0 +1,36 @@
+# Changelog — 2026-12-19（阶段 0 会话）
+
+## 仓库与骨架
+
+- 初始化项目根 git 仓库（`E:/Cepheus/android_kernel_cepheus_sm8150`）：
+  - `user.name=AEBC08`、`user.email=743727279@qq.com`、`core.autocrlf=false`
+  - `remote.origin.url=https://github.com/Euokora/android_kernel_cepheus_sm8150.git`（仓库尚未在 GitHub 创建，未 push）
+- 创建目录骨架：`memory/{decisions,discoveries,blockers,references}`、`docs/{modules,changelog}`、`scripts/`、
+  `device/xiaomi/cepheus/`、`vendor_modules/`、`references/{downstream-4.14,windows-drivers,mainline-patches}`、`.github/workflows/`。
+- 新增 `scripts/verify_kernel_tree.sh`。
+
+## ack-6.18 基线
+
+- 浅克隆 `git clone --depth 1 --single-branch -b android17-6.18 https://android.googlesource.com/kernel/common ack-6.18`
+  - HEAD/baseline = `af886cd3b23be3b19c732d788e40124fb196c29d`（Kevin Athey，2026-12-18，`ANDROID: fuse-bpf: gate backing file lookup on connection attributes`）
+  - 内核版本 6.18.39，文件数 91839（.git 除外），`.git/shallow` 保留
+- `scripts/verify_kernel_tree.sh` 首次运行：**PASS**（详见 `memory/discoveries/kernel-baseline.md`）
+- 仓库级 git 配置（ack-6.18）：`user.name=AEBC08`、`user.email=743727279@qq.com`、`core.autocrlf=false`、`core.longpaths=true`
+- Windows NTFS 大小写不敏感造成 13 对同名路径冲突文件，已对 13 个 tracked 路径设置 `assume-unchanged` 使 `git status` 干净（仅本地 index 标志，详见 kernel-baseline.md）
+
+## BakaSU 内嵌（`CONFIG_KSU=y`，不启用 SUSFS/KPM）
+
+- 核实官方集成路径（BakaSU main @ `07ca95c7633ef9eacdad4690c25487610b5720ef`，`kernel/` 为 GPL-2.0-only）：
+  仅 `kernel/` 进入内核树，GPL-3.0 部分不进入；Tracepoint Syscall Redirect（GKI 2.0 默认）不需要修改 fs/kernel/security 源码；
+  上游 Kconfig/Kbuild 无 KPM 符号。
+- ack-6.18 commit `f9f3f8b03`：`drivers: kernelsu: inline BakaSU kernel snapshot — tree verified, build pending CI`
+  - 新增 `drivers/kernelsu/`（176 文件）、`drivers/Makefile` +1、`drivers/Kconfig` +1、`gki_defconfig` +4
+  - `drivers/kernelsu/Kbuild` 适配：移除 `.git` 检查与 `git fetch --unshallow`，固定版本常量（commit count 4637 → KSU_VERSION 35337，tag `v4.1.0`，sha `07ca95c7`）
+- 内嵌后 `scripts/verify_kernel_tree.sh`：**PASS**（文件数 92015，HEAD=f9f3f8b035b6ce9ac3066a2ef7ed59b0c84bef59）
+- 完整构建/modpost：待 Actions（尚未写 workflow，见 blockers/actions-build-plan.md）
+
+## 待用户确认（blockers）
+
+1. `memory/blockers/github-repo-layout.md` — GitHub 仓库如何承载 ack-6.18 源码（根仓库 vs 内核仓库）
+2. `memory/blockers/kernel-naming-confirmation.md` — 内核版本命名的实现方式与短哈希长度（12/16）
+3. `memory/blockers/actions-build-plan.md` — Actions 构建路线（Kleaf / make+clang / 两者）与 workflow 写入确认
