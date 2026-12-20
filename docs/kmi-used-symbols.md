@@ -161,3 +161,12 @@
 - 触控模块所需全部内核符号均在 `base ∪ qcom ∪ xiaomi` KMI 列表中，无需未导出符号，无需修改符号列表。
 - 按阶段 3 规则：**可以继续实现触控模块**（驱动源码 + DT 节点草案见 `docs/modules/touch.md`，节点需用户确认后写入 DTS）。
 - 实现完成后由 CI 步骤 `Check vendor module only uses KMI symbols`（`scripts/check_kmi_symbols.sh`）对编译产物 `.ko` 的未定义符号做最终校验；如出现新的未列出符号将按规则 6 停止并报告。
+
+## 6. 实现落地核对（2026-12-20，v1 驱动写入后）
+
+- 实现文件：`vendor_modules/cepheus_touch/cepheus_touch.c`。设计阶段 §2 中的 echo 校验辅助（`ts_wait_echo`/`ts_fw_cmd`）在 v1 中未使用（System Info 走 `LOAD_DATA` 直接写 + framebuffer header 轮询），固件加载符号（`request_firmware*`/`release_firmware`）在 v1 中未引用（用户授权“看着办”，v1 不加载固件）。
+- v1 相对 §2 新增引用的符号（均已在 `base ∪ qcom ∪ xiaomi` 中确认）：
+  - `complete_all` —— resume 回调唤醒等待中的 IRQ 线程（`qcom` 列表）。
+  - `___ratelimit` —— `dev_warn_ratelimited()`/`dev_err_ratelimited()` 内联展开（`qcom` 列表；`__ratelimit` 宏映射到 `___ratelimit`）。
+- 其余实际引用符号与 §2 列表一致：模块样板（`module_layout`、`i2c_register_driver`、`i2c_del_driver`）、`i2c_transfer`、OF/device 属性（`device_property_present`、`device_property_read_u32_array`）、GPIO/regulator、`devm_request_threaded_irq`、`enable_irq_wake`/`disable_irq_wake`→`irq_set_irq_wake`、`device_init_wakeup`→`device_set_wakeup_capable`/`device_wakeup_enable`/`device_wakeup_disable`、`pm_stay_awake`/`pm_relax`/`pm_wakeup_event`→`pm_wakeup_dev_event`、input MT（`devm_input_allocate_device`、`input_set_capability`、`input_set_abs_params`、`input_mt_init_slots`、`input_mt_report_slot_state`、`input_mt_sync_frame`、`input_register_device`、`input_unregister_device`、`input_event`、`input_alloc_absinfo`）、`devm_kmalloc`/`devm_kzalloc`、`mutex_lock`/`mutex_unlock`、`usleep_range_state`、`ktime_get`、`__msecs_to_jiffies`、`wait_for_completion_timeout`、`complete_all`、`___ratelimit`、`_dev_err`/`_dev_warn`/`_dev_info`/`__dynamic_dev_dbg`/`dev_err_probe`、`memcpy`/`memset`、`__stack_chk_fail`。
+- 实际未定义符号清单以 CI 步骤 `Check vendor modules only use KMI symbols` 输出的 `llvm-nm -u cepheus_touch.ko` 校验为准；若出现未在 `base ∪ qcom ∪ xiaomi` 的符号，按规则 6 停止并报告。

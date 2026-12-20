@@ -175,18 +175,36 @@ jobs:
           test -s out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
           echo "dtbs_check passed for sm8150-xiaomi-cepheus.dtb"
 
-      - name: Build dummy vendor module
+      - name: Build vendor modules
         run: |
-          set -eo pipefail
-          make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
-            M="${GITHUB_WORKSPACE}/vendor_modules/cepheus_dummy" modules \
-            2>&1 | tee "${RUNNER_TEMP}/vendor-module.log"
-          test -s vendor_modules/cepheus_dummy/cepheus_dummy.ko
+          set -euo pipefail
+          for mod in cepheus_dummy cepheus_touch; do
+            log="${RUNNER_TEMP}/vendor-module-${mod}.log"
+            if ! make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
+                M="${GITHUB_WORKSPACE}/vendor_modules/${mod}" modules > "${log}" 2>&1; then
+              tail="$(tail -n 15 "${log}" | tr '\n' '|' | cut -c1-1800 | sed 's/%/%25/g; s/\r//g')"
+              echo "::error title=VendorModuleBuildFailed(${mod})::${tail}"
+              cat "${log}"
+              exit 1
+            fi
+            test -s "vendor_modules/${mod}/${mod}.ko"
+          done
 
-      - name: Check vendor module only uses KMI symbols
+      - name: Check vendor modules only use KMI symbols
         run: |
-          sh scripts/check_kmi_symbols.sh vendor_modules/cepheus_dummy/cepheus_dummy.ko \
-            "${KERNEL_DIR}/gki/aarch64/symbols"
+          set -euo pipefail
+          for ko in vendor_modules/cepheus_dummy/cepheus_dummy.ko \
+                    vendor_modules/cepheus_touch/cepheus_touch.ko; do
+            log="${RUNNER_TEMP}/kmi-$(basename "${ko}").log"
+            if ! sh scripts/check_kmi_symbols.sh "${ko}" \
+                "${KERNEL_DIR}/gki/aarch64/symbols" > "${log}" 2>&1; then
+              head="$(head -n 20 "${log}" | tr '\n' '|' | cut -c1-1800 | sed 's/%/%25/g; s/\r//g')"
+              echo "::error title=KMICheckFailed(${ko})::${head}"
+              cat "${log}"
+              exit 1
+            fi
+            cat "${log}"
+          done
 
       - name: Upload diagnostics (always)
         if: always()
@@ -215,14 +233,16 @@ jobs:
             "dist/sm8150-xiaomi-cepheus-${KVER}.dtb"
           mkdir -p dist/vendor_modules
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
+          cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
           # Vendor ramdisk fragment (modules overlay for vendor_boot):
-          # /lib/modules/cepheus_dummy.ko + /lib/modules/modules.load, read by
-          # Android first-stage init.
+          # /lib/modules/{cepheus_dummy,cepheus_touch}.ko + modules.load, read
+          # by Android first-stage init.
           VR="${RUNNER_TEMP}/vendor_ramdisk"
           rm -rf "${VR}"
           mkdir -p "${VR}/lib/modules"
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko "${VR}/lib/modules/"
-          printf '%s\n' 'cepheus_dummy.ko' > "${VR}/lib/modules/modules.load"
+          cp vendor_modules/cepheus_touch/cepheus_touch.ko "${VR}/lib/modules/"
+          printf '%s\n' 'cepheus_dummy.ko' 'cepheus_touch.ko' > "${VR}/lib/modules/modules.load"
           ( cd "${VR}" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 ) \
             > "dist/vendor-ramdisk-modules-${KVER}.cpio.gz"
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
@@ -238,7 +258,7 @@ jobs:
             echo "- BakaSU: \`CONFIG_KSU=y\`, hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
-            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor-ramdisk-modules-${KVER}.cpio.gz\`"
+            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor-ramdisk-modules-${KVER}.cpio.gz\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload artifacts

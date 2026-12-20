@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/st,fts.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: STMicroelectronics FingerTipS FTS521 I2C touchscreen
+
+description:
+  The STMicroelectronics FingerTipS FTS521 (FTM5) is an I2C capacitive
+  touchscreen controller.  It reports up to 10 contacts through an 8-byte
+  per-event FIFO and supports a low power scan mode with wake-up gestures
+  (double tap reported as KEY_WAKEUP).
+
+maintainers:
+  - AEBC08 <743727279@qq.com>
+
+allOf:
+  - $ref: touchscreen.yaml#
+
+properties:
+  compatible:
+    const: st,fts
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  reset-gpios:
+    maxItems: 1
+    description:
+      Active low reset GPIO.  The controller must be held in reset for at
+      least 10 ms and released afterwards.
+
+  vdd-supply:
+    description: I/O supply (1.8 V)
+
+  avdd-supply:
+    description: Analog supply (1.8 V)
+
+  touchscreen-max-contact-count:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    default: 10
+    minimum: 1
+    maximum: 10
+    description:
+      Maximum number of simultaneous touch contacts reported by the
+      controller.
+
+  wakeup-source: true
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - reset-gpios
+  - vdd-supply
+  - avdd-supply
+  - touchscreen-size-x
+  - touchscreen-size-y
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@49 {
+            compatible = "st,fts";
+            reg = <0x49>;
+            interrupt-parent = <&tlmm>;
+            interrupts = <122 IRQ_TYPE_LEVEL_LOW>;
+            reset-gpios = <&tlmm 12 GPIO_ACTIVE_LOW>;
+            vdd-supply = <&vreg_touch_vddio>;
+            avdd-supply = <&vreg_l1c_1p8>;
+            touchscreen-size-x = <1080>;
+            touchscreen-size-y = <2340>;
+            touchscreen-max-contact-count = <10>;
+            wakeup-source;
+        };
+    };
