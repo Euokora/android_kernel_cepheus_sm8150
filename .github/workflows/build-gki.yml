@@ -50,24 +50,70 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev libdw-dev cpio rsync zip unzip \
             zstd lz4 xz-utils dwarves python3 python3-pip perl kmod openssl \
-            device-tree-compiler
+            device-tree-compiler ccache
           # dt-schema provides dt-validate (dtbs_check) for the cepheus DTB
           python3 -m pip install --break-system-packages --user dtschema yamllint
           pahole --version
           python3 --version
+          ccache --version | head -1
           ls -l "${HOME}/.local/bin/dt-validate"
 
+      - name: Cache AOSP prebuilt clang
+        id: cache-clang
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/aosp-clang
+          key: aosp-clang-${{ env.CLANG_VERSION }}-v1
+
       - name: Download AOSP prebuilt clang (${{ env.CLANG_VERSION }})
+        if: steps.cache-clang.outputs.cache-hit != 'true'
         run: |
           CLANG_DIR="${RUNNER_TEMP}/aosp-clang"
+          rm -rf "${CLANG_DIR}"
           git clone --depth 1 --filter=blob:none --sparse "${CLANG_BASE_URL}" "${CLANG_DIR}"
           git -C "${CLANG_DIR}" sparse-checkout set "${CLANG_VERSION}"
+          # Only compiler binaries are needed; drop .git so the cached tree is
+          # smaller and cache hits are independent of git object state.
+          rm -rf "${CLANG_DIR}/.git"
           "${CLANG_DIR}/${CLANG_VERSION}/bin/clang" --version
+
+      - name: Verify clang toolchain
+        run: |
+          CLANG_DIR="${RUNNER_TEMP}/aosp-clang"
+          # Works for both a fresh download and a cache restore; only the
+          # compiler binaries are required, no git metadata.
+          if [ ! -x "${CLANG_DIR}/${CLANG_VERSION}/bin/clang" ]; then
+            echo "::error title=ClangMissing::clang not found in restored cache"
+            exit 1
+          fi
+          "${CLANG_DIR}/${CLANG_VERSION}/bin/clang" --version | head -2
           echo "CLANG_BIN=${CLANG_DIR}/${CLANG_VERSION}/bin" >> "${GITHUB_ENV}"
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-${{ env.CLANG_VERSION }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ env.CLANG_VERSION }}-
 
       - name: Export toolchain paths
         run: |
-          echo "PATH=${CLANG_BIN}:${HOME}/.local/bin:${PATH}" >> "${GITHUB_ENV}"
+          mkdir -p "${RUNNER_TEMP}/ccache"
+          ccache -M 5G >/dev/null
+          # The compiler-check by version (not mtime) makes cache hits stable
+          # across cache restore, where clang binary mtimes may change.
+          ccache -o compiler_check='%compiler% --version' >/dev/null
+          echo "CCACHE_DIR=${RUNNER_TEMP}/ccache" >> "${GITHUB_ENV}"
+          # Kernel Makefile hard-assigns CC=clang (LLVM=1), so an env CC would
+          # be overridden. Wrap clang on PATH instead: every make invocation
+          # (kernel, dtbs_check, vendor modules) transparently uses ccache.
+          WRAP_DIR="${RUNNER_TEMP}/ccache-wrap"
+          mkdir -p "${WRAP_DIR}"
+          printf '#!/bin/sh\nexec ccache %s/clang "$@"\n' "${CLANG_BIN}" > "${WRAP_DIR}/clang"
+          chmod +x "${WRAP_DIR}/clang"
+          "${WRAP_DIR}/clang" --version | head -1
+          echo "PATH=${WRAP_DIR}:${CLANG_BIN}:${HOME}/.local/bin:${PATH}" >> "${GITHUB_ENV}"
 
       - name: Resolve kernel version string
         run: |
@@ -306,6 +352,7 @@ jobs:
             echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
             echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
             echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` into boot ramdisk \`/lib/modules\`)"
+            echo "- ccache: \`$(ccache -s 2>/dev/null | grep -m1 -i 'cache hit rate' || echo unavailable)\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload artifacts
