@@ -62,3 +62,18 @@
 | `&usb_1_dwc3_hs` ↔ `pm8150b_hs_in` | 端点互连（`remote-endpoint`） | `usb/usb-c-connector.yaml`（`port@0`） |
 | `&pm8150b_vbus` | `status = "okay"`；`regulator-min-microamp = <500000>`；`regulator-max-microamp = <3000000>` | `regulator/qcom,usb-vbus-regulator.yaml`（`qcom,pm8150b-vbus-reg`） |
 | `&pm8150b_typec` + `connector` | `status = "okay"`；`vdd-pdphy-supply = <&vreg_l2a_3p1>`；`connector`：`usb-c-connector`、dual power/data、`PDO_FIXED`/`PDO_VAR`、port@0 `pm8150b_hs_in` | `usb/qcom,pmic-typec.yaml` + `connector/usb-connector.yaml`（`usb-c-connector`） |
+
+## 6. 阶段 3 补充：显示与屏幕内核日志（`sm8150.dtsi` / `sm8150-xiaomi-cepheus.dts`）
+
+| 节点/覆盖 | 关键属性 | binding |
+|---|---|---|
+| `sm8150.dtsi` 新增 `refgen` | `compatible = "qcom,sm8150-refgen-regulator", "qcom,sdm845-refgen-regulator"`；`reg = <0x0 0x088e7000 0x0 0x60>` | `regulator/qcom,sdm845-refgen-regulator.yaml`（已有 `qcom,sm8150-refgen-regulator` enum） |
+| `&mdss_dsi0` / `&mdss_dsi1`（dtsi） | `refgen-supply = <&refgen>` | `display/msm/dsi-controller-main.yaml`（`refgen-supply`） |
+| 根节点 `vreg_disp_vci` | `regulator-fixed`；`enable-active-high`；`regulator-boot-on`；`gpios = <&tlmm 21 GPIO_ACTIVE_HIGH>` | `regulator/fixed-regulator.yaml` |
+| `&apps_rsc regulators-0` 追加 | `vdd-l13-l16-l17-supply = <&vreg_bob>`；`ldo13`（2.704V、HPM，panel VCI）；`ldo14`（1.8–1.88V、HPM，panel VDDIO） | `regulator/qcom,rpmh-regulator.yaml`；qaz cepheus 6.18 DTS / `sm8150-hdk.dts` |
+| `&tlmm` 新增 pinctrl | `sde_dsi_active`/`sde_dsi_suspend`（gpio5/6/7，gpio）；`sde_te_active`/`sde_te_suspend`（gpio8，`mdp_vsync`） | `pinctrl/qcom,sm8150-pinctrl.yaml`（states 通用） |
+| `&mdss` | `status = "okay"` | `display/msm/qcom,sm8150-mdss.yaml`（`qcom,sm8150-mdss`） |
+| `&mdss_dsi0` | `status = "okay"`；`vdda-supply = <&vreg_l3c_1p2>`；`panel@0` | `display/msm/dsi-controller-main.yaml`（`qcom,sm8150-dsi-ctrl` + `qcom,mdss-dsi-ctrl`） |
+| `&mdss_dsi0` `panel@0` | `compatible = "samsung,ea8076-f1mp"`；`vddio-supply = <&vreg_l14a_1p8>`；`vcie-supply = <&vreg_disp_vci>`；`vci-supply = <&vreg_l13a_2p7>`；`reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>`；`pinctrl-names = "panel_active", "panel_suspend"`；`pinctrl-0 = <&sde_dsi_active &sde_te_active>`；`pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>` | `display/panel/samsung,ea8076-f1mp.yaml`（自写） |
+| `&mdss_dsi0_out` | `data-lanes = <0 1 2 3>`；`remote-endpoint = <&panel_in>` | `display/msm/dsi-controller-main.yaml`（graph endpoint） |
+| `&mdss_dsi0_phy` | `status = "okay"`；`vdds-supply = <&vreg_l5a_0p875>` | `display/msm/dsi-phy-7nm.yaml`（`qcom,dsi-phy-7nm-8150`） |

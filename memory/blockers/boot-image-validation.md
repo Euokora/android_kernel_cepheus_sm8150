@@ -54,3 +54,5 @@
 - **诊断方法教训**：`rdinit=/nonexistent` 不会 panic，而是转入 `Waiting for root device PARTUUID=...` 停住；如需 panic dump 用 `rdinit=/fstab.qcom init=/fstab.qcom`（存在但不可执行）。`initcall_debug` 会产生大量日志导致 8KB g_serial 控制台缓冲溢出丢日志，后续抓日志不加。
 - 其他：`adreno_smmu`（2ca0000，GPU）超时 -110（非主链路）；gcc probe 期有 critical branch clock stuck-off WARN；原厂 4.14 `/sys/fs/pstore/console-ramoops-0` 为关机 dump 记录（"Shutdown#1 Part1"），本次 6.18 未 panic 无记录。
 - 设备已恢复原厂 boot/dtbo 并回到原 4.14.357-XTurbo（adb 在线）。下一步：推送本修复构建后，用正常启动镜像（保留 `console=ttyGS0`）预开 COM3 抓日志，验证 UFS→root→first-stage init。
+- **诊断 #2 结束（14:59）**：fastboot 检测到设备（14:57），已回刷原厂 boot/dtbo 备份并重启，ADB 恢复在线（原 4.14 系统）。等待 commit 9ce936ed2 的 CI（run 50593757581）产物做下一轮真机验证。
+- **CI run 50593757581（9ce936ed2：UFS reset-gpios + HWSPINLOCK_QCOM）完成且 success**，artifact `kernel-6.18.39-Euokora-9ce936ed2ff7`（78.7 MiB）已开始下载到 `E:/Cepheus/artifacts/kernel-9ce936ed2`；待制作正常启动镜像（仅加 `console=ttyGS0 ignore_loglevel loglevel=8`，不加 `rdinit/initcall_debug`）并预开 COM3 抓 `ttyGS0` 实时日志，验证 UFS link startup/root。
