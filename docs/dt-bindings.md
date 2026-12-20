@@ -50,3 +50,15 @@
 ## 4. 待后续阶段补齐 binding 的节点（本阶段未加入 DTS）
 
 触控节点已在阶段 3 加入（见 §3）。充电/电池、传感器、面板、音频、NFC、WiFi/BT、Modem、相机等节点尚未加入；对应阶段先补 binding 文档并通过 dtbs_check 后再加入，不引用未验证的兼容项。
+
+## 5. 阶段 3 补充：USB 2.0 调试通道（`sm8150-xiaomi-cepheus.dts`）
+
+| 节点/覆盖 | 关键属性 | binding |
+|---|---|---|
+| `&apps_rsc regulators-0` 追加 | `vdd-s5-supply = <&vph_pwr>`；`vdd-l7-l12-l14-l15-supply = <&vreg_s5a_2p0>`；`smps5`（1.904–2.0 V）；`ldo2`（3.072 V、HPM）；`ldo12`（1.8 V、HPM） | `regulator/qcom,rpmh-regulator.yaml`；qaz cepheus 6.18 DTS 与 `sm8150-hdk.dts` 的 PM8150 L2/L12/S5 事实 |
+| `&usb_1_hsphy` | `status = "okay"`；`vdda-pll-supply = <&vreg_l5a_0p875>`；`vdda33-supply = <&vreg_l2a_3p1>`；`vdda18-supply = <&vreg_l12a_1p8>` | `phy/qcom,usb-snps-femto-v2.yaml`（`qcom,sm8150-usb-hs-phy` + `qcom,usb-snps-hs-7nm-phy`） |
+| `&usb_1` | `qcom,select-utmi-as-pipe-clk`；`status = "okay"` | `usb/qcom,dwc3.yaml`（`qcom,sm8150-dwc3`） |
+| `&usb_1_dwc3` | `dr_mode = "otg"`；`usb-role-switch`；`maximum-speed = "high-speed"`；`phys = <&usb_1_hsphy>`；`phy-names = "usb2-phy"` | `usb/snps,dwc3.yaml` + `usb/qcom,dwc3.yaml` |
+| `&usb_1_dwc3_hs` ↔ `pm8150b_hs_in` | 端点互连（`remote-endpoint`） | `usb/usb-c-connector.yaml`（`port@0`） |
+| `&pm8150b_vbus` | `status = "okay"`；`regulator-min-microamp = <500000>`；`regulator-max-microamp = <3000000>` | `regulator/qcom,usb-vbus-regulator.yaml`（`qcom,pm8150b-vbus-reg`） |
+| `&pm8150b_typec` + `connector` | `status = "okay"`；`vdd-pdphy-supply = <&vreg_l2a_3p1>`；`connector`：`usb-c-connector`、dual power/data、`PDO_FIXED`/`PDO_VAR`、port@0 `pm8150b_hs_in` | `usb/qcom,pmic-typec.yaml` + `connector/usb-connector.yaml`（`usb-c-connector`） |

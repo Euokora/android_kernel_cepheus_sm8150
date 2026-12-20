@@ -45,6 +45,10 @@ PATCH_VBMETA_FLAG=auto;
 # boot install
 dump_boot;
 
+# Kernel console over the built-in USB serial gadget (ttyGS0, CDC ACM), so
+# early kernel logs can be read on a PC via /dev/ttyACM* without display/adb.
+patch_cmdline "console=ttyGS0" "console=ttyGS0";
+
 # Register the GKI-compatible cepheus touch vendor module for first-stage
 # init loading from the boot ramdisk (/lib/modules/modules.load).
 if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then

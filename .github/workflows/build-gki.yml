@@ -94,7 +94,11 @@ jobs:
                      SM_GCC_8150 QCOM_RPMH QCOM_COMMAND_DB QCOM_RPMHPD ARM_SMMU \
                      SCSI_UFS_QCOM PHY_QCOM_QMP_UFS REGULATOR_QCOM_RPMH \
                      SCSI_UFS_CRYPTO QCOM_INLINE_CRYPTO_ENGINE \
-                     I2C I2C_QCOM_GENI QCOM_GPI_DMA; do
+                     I2C I2C_QCOM_GENI QCOM_GPI_DMA \
+                     USB_DWC3_QCOM PHY_QCOM_USB_SNPS_FEMTO_V2 USB_ROLE_SWITCH \
+                     SPMI SPMI_MSM_PMIC_ARB MFD_SPMI_PMIC \
+                     REGULATOR_QCOM_USB_VBUS TYPEC_QCOM_PMIC \
+                     USB_G_SERIAL U_SERIAL_CONSOLE; do
             if ! grep -qE "^CONFIG_${sym}=y$" out/.config; then
               echo "::error title=Missing config::CONFIG_${sym} not enabled after fragment merge"
               grep -E "^(# )?CONFIG_${sym}[ =]" out/.config || true
@@ -289,6 +293,7 @@ jobs:
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
             echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
+            echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
             echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` into boot ramdisk \`/lib/modules\`)"
           } >> "${GITHUB_STEP_SUMMARY}"
 

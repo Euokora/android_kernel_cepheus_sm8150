@@ -28,3 +28,8 @@
 
 1. 先推送当前提交验证 CI 产出卡刷包，并做一次真机 boot-only 尝试（只替换 boot，可随时 fastboot 回刷原 boot.img）。
 2. 若需可观测的最小启动：优先补 USB/ADB（dwc3-qcom + QMP USB PHY + PM8150B Type-C + DT/配置）或 UART2 pinctrl + ramoops；再补显示（EA8076 panel + DRM MSM）。
+
+## 补充（2026-12-20 12:xx）：USB 串口调试通道
+
+- 新增 USB 2.0 gadget + HS PHY + PM8150B Type-C + SPMI/regmap/vbus 配置和 DT，`g_serial`（CDC ACM）+ `U_SERIAL_CONSOLE`，AK3 `patch_cmdline` 追加 `console=ttyGS0`，用于无显示/adb 时读取内核日志。详见 `docs/modules/usb-debug.md`、`memory/blockers/usb-serial-debug-validation.md`。
+- 仍待推送触发 CI 与真机验证；`g_serial` 占用 UDC，后续系统启动后需切换/关闭才能用 configfs adb。
