@@ -68,3 +68,9 @@ CONFIG_U_SERIAL_CONSOLE=y
 - [ ] 真机：刷入 `cepheus-AnyKernel3-<KVER>.zip`（boot 分区原地替换，先备份原 boot）。
       连接 USB-C 到 PC，打开 `/dev/ttyACM0`，应看到 `dwc3`、`usb_1`、`pm8150b-typec`、`g_serial`/`ttyGS0` 等相关内核日志；若枚举失败，反馈 PC 端是否出现 USB 设备、设备端是否可进 fastboot/恢复。
 - [ ] 若 Type-C 或 USB 枚举失败：按规则 7 停止并保留完整日志（USB 串口输出或 pstore），不盲目重试。
+
+## 真机验证补充（2026-12-20）
+
+- 诊断镜像真机确认 USB CDC ACM（`g_serial`）枚举成功（Windows COM3，VID_0525/PID_A4A7），`ttyGS0` 控制台可从 PC 读取 6.18 启动日志（包括早期缓冲回放）。
+- 注意：`GS_CONSOLE_BUF_SIZE=8192`，且 `initcall_debug` 会大幅放大日志量导致控制台丢消息；调试时不要同时开启 `initcall_debug`，并预先打开 COM 口读取。
+- 之前猜测的 ICC 缺失已修复，DWC3/USB 枚举正常。

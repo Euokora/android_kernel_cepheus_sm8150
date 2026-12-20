@@ -45,3 +45,12 @@
 - **根因 1**：`CONFIG_INTERCONNECT_QCOM_SM8150` 缺失。`sm8150.dtsi` 的 `usb_1`/`ufs_mem_hc`/`gpi_dma2`/`crypto` 带 `interconnects`，在 `CONFIG_INTERCONNECT=y` 但无 provider 时 `of_icc_get()` 返回 `-EPROBE_DEFER`：`dwc3-qcom`、`ufs-qcom` 永久 defer → 无 UDC/g_serial → PC 无 USB 枚举；无 UFS → init 无法挂载 super；无显示驱动 → 画面停在第一屏。已加 `CONFIG_INTERCONNECT_QCOM_SM8150=y` 与 workflow 断言。
 - **根因 2**：ramoops 布局（console-size=4M/pmsg=2M）与原厂（record=2M/pmsg=2M/ecc=0x10/max-reason=4，无 console）不同，原厂 pstore 无法读取 6.18 日志。已改为与原厂完全一致，使 6.18 panic dump 可经原系统 `/sys/fs/pstore/dmesg-ramoops-*` 读回（两内核区顺序在无 console/ftrace 时一致）。
 - 待办：推送 CI；下载新 artifact 后用 `rdinit=/nonexistent` 诊断镜像重试真机，读取 pstore dump 定位剩余 defer/失败驱动，再恢复正常启动镜像。
+
+## 真机诊断 #2（2026-12-20 14:38–14:52，ad46600b9d80）
+
+- **USB 串口成功**：g_serial CDC ACM 枚举为 COM3，`ttyGS0` 控制台可读；ICC 修复后 dwc3/g_serial/Type-C（pmic@2:typec@1500）均工作。日志见 `E:/Cepheus/artifacts/serial-live-20261220-144853.log`。
+- **新发现 1**：`qcom-smem` defer（`failed to retrieve hwlock`，-517），因缺 `CONFIG_HWSPINLOCK_QCOM`。已加 `CONFIG_HWSPINLOCK_QCOM=y` + workflow 断言。
+- **新发现 2（启动阻断）**：`ufshcd-qcom 1d84000.ufshc: link startup failed 1`（-EIO）。原厂 DTB pinctrl 含 `ufs_dev_reset_assert/deassert`（`ufs_reset` = TLMM 175）且 MTP/HDK 均用 `reset-gpios = <&tlmm 175 GPIO_ACTIVE_LOW>`；我们 `&ufs_mem_hc` 缺 reset-gpios。已补。
+- **诊断方法教训**：`rdinit=/nonexistent` 不会 panic，而是转入 `Waiting for root device PARTUUID=...` 停住；如需 panic dump 用 `rdinit=/fstab.qcom init=/fstab.qcom`（存在但不可执行）。`initcall_debug` 会产生大量日志导致 8KB g_serial 控制台缓冲溢出丢日志，后续抓日志不加。
+- 其他：`adreno_smmu`（2ca0000，GPU）超时 -110（非主链路）；gcc probe 期有 critical branch clock stuck-off WARN；原厂 4.14 `/sys/fs/pstore/console-ramoops-0` 为关机 dump 记录（"Shutdown#1 Part1"），本次 6.18 未 panic 无记录。
+- 设备已恢复原厂 boot/dtbo 并回到原 4.14.357-XTurbo（adb 在线）。下一步：推送本修复构建后，用正常启动镜像（保留 `console=ttyGS0`）预开 COM3 抓日志，验证 UFS→root→first-stage init。
