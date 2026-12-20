@@ -56,3 +56,12 @@
 - 设备已恢复原厂 boot/dtbo 并回到原 4.14.357-XTurbo（adb 在线）。下一步：推送本修复构建后，用正常启动镜像（保留 `console=ttyGS0`）预开 COM3 抓日志，验证 UFS→root→first-stage init。
 - **诊断 #2 结束（14:59）**：fastboot 检测到设备（14:57），已回刷原厂 boot/dtbo 备份并重启，ADB 恢复在线（原 4.14 系统）。等待 commit 9ce936ed2 的 CI（run 50593757581）产物做下一轮真机验证。
 - **CI run 50593757581（9ce936ed2：UFS reset-gpios + HWSPINLOCK_QCOM）完成且 success**，artifact `kernel-6.18.39-Euokora-9ce936ed2ff7`（78.7 MiB）已开始下载到 `E:/Cepheus/artifacts/kernel-9ce936ed2`；待制作正常启动镜像（仅加 `console=ttyGS0 ignore_loglevel loglevel=8`，不加 `rdinit/initcall_debug`）并预开 COM3 抓 `ttyGS0` 实时日志，验证 UFS link startup/root。
+
+## 真机诊断 #3（2026-12-20 15:50–15:54，9ce936ed2 正常启动镜像）
+
+- 刷入 9ce936ed2 正常启动镜像（仅 console=ttyGS0 ignore_loglevel loglevel=8，无诊断参数）后，**UFS 仍 `link startup failed 1`**（UIC command error=1），`ufshcd_pltfrm_init() failed -5`，init first-stage mount 找不到 metadata/system/vbmeta → `InitFatalReboot: signal 6` → 循环重启。reset-gpio（TLMM175）不是根因。
+- 串口日志：`E:/Cepheus/artifacts/serial-live-20261220-155008.log`。注意 loglevel=8 使 8KB g_serial 控制台缓冲丢失约 50KB 早期日志（含 UFS 初始化细节），后续改用默认 loglevel。
+- **根因定位（对比 qaz6750 linux-xiaomi-6.18.y 真机验证 DTS）**：
+  1. 本地 `sm8150.dtsi` 的 `ufs_mem_hc` **缺 `power-domains = <&gcc UFS_PHY_GDSC>`**（qaz 有）。UFS 控制器 GDSC 未打开 → PHY link startup 失败。已补。
+  2. 我们在 board DTS 手动加的 `reset-gpios`/`vcc`/`vccq`/`vccq2`/`vdda-phy`/`vdda-pll` supply 与 qaz 成功配置不符；`ufshcd_populate_vreg()` 对缺失 supply 按 always-on 处理，移除安全。已简化 board UFS 覆盖为仅 `status="okay"`。
+- 设备已通过 fastboot 回刷原厂 boot/dtbo 恢复（原 4.14.357，adb 在线）。待推送新构建验证。

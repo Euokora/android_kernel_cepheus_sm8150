@@ -406,26 +406,19 @@
 	};
 };
 
+/*
+ * UFS: match the device-verified qaz6750 linux-xiaomi-6.18.y cepheus DTS.
+ * ufs_mem_hc gains power-domains = <&gcc UFS_PHY_GDSC> in sm8150.dtsi (the
+ * bogus downstream-style reset-gpios and vcc/vccq/vccq2 supplies were removed:
+ * ufshcd-populate-vreg() assumes missing supplies are always-on, and ufs-qcom
+ * performs reset via GCC_UFS_PHY_BCR + #reset-cells).
+ */
 &ufs_mem_hc {
 	status = "okay";
-
-	/* SM8150 pin 175 (UFS_RESET); stock pinctrl has ufs_dev_reset_assert
-	 * (output-low) / deassert (output-high) states for this pin. */
-	reset-gpios = <&tlmm 175 GPIO_ACTIVE_LOW>;
-
-	vcc-supply = <&vreg_l10a_2p5>;
-	vcc-max-microamp = <750000>;
-	vccq-supply = <&vreg_l9a_1p2>;
-	vccq-max-microamp = <700000>;
-	vccq2-supply = <&vreg_s4a_1p8>;
-	vccq2-max-microamp = <750000>;
 };
 
 &ufs_mem_phy {
 	status = "okay";
-
-	vdda-phy-supply = <&vreg_l5a_0p875>;
-	vdda-pll-supply = <&vreg_l3c_1p2>;
 };
 
 /*
