@@ -116,11 +116,21 @@
 			no-map;
 		};
 
+		/*
+		 * Match the stock firmware ramoops layout exactly
+		 * (record-size=2M, pmsg-size=2M, ecc-size=0x10, max-reason=4,
+		 * no console zone) so that a 6.18 panic dump can be read back
+		 * by the installed 4.14 kernel's pstore as dmesg-ramoops-*.
+		 * Zone order is identical in both kernels when console/ftrace
+		 * sizes are zero (dmesg zones first, then pmsg).
+		 */
 		ramoops@a1600000 {
 			compatible = "ramoops";
 			reg = <0x0 0xa1600000 0x0 0x800000>;
-			console-size = <0x400000>;
+			record-size = <0x200000>;
 			pmsg-size = <0x200000>;
+			ecc-size = <0x10>;
+			max-reason = <4>;
 			no-map;
 		};
 

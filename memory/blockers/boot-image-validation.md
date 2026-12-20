@@ -33,3 +33,15 @@
 
 - 新增 USB 2.0 gadget + HS PHY + PM8150B Type-C + SPMI/regmap/vbus 配置和 DT，`g_serial`（CDC ACM）+ `U_SERIAL_CONSOLE`，AK3 `patch_cmdline` 追加 `console=ttyGS0`，用于无显示/adb 时读取内核日志。详见 `docs/modules/usb-debug.md`、`memory/blockers/usb-serial-debug-validation.md`。
 - 仍待推送触发 CI 与真机验证；`g_serial` 占用 UDC，后续系统启动后需切换/关闭才能用 configfs adb。
+
+## 真机结果（2026-12-20 13:20–13:31）
+
+- 将 6.18.39 Image（header v0 重打包，追加 DTB）刷入 boot 并 `fastboot erase dtbo` 后，设备卡在开机第一屏，USB 无 fastboot/串口/adb 枚举。
+- 已用原始备份恢复：`fastboot flash boot boot-backup-cepheus-555cdc25685d.img`、`fastboot flash dtbo dtbo-backup-cepheus.img`，设备已正常回到原 4.14.357-XTurbo。恢复成功。
+- 待查：卡第一屏的可能原因（header v0 + appended DTB 解析、ATF/secure boot 校验、或内核 early hang 未到 console）。后续调试前先保留串口/pstore 抓取手段。
+
+## 静态根因与修复（2026-12-20 13:45，推送前）
+
+- **根因 1**：`CONFIG_INTERCONNECT_QCOM_SM8150` 缺失。`sm8150.dtsi` 的 `usb_1`/`ufs_mem_hc`/`gpi_dma2`/`crypto` 带 `interconnects`，在 `CONFIG_INTERCONNECT=y` 但无 provider 时 `of_icc_get()` 返回 `-EPROBE_DEFER`：`dwc3-qcom`、`ufs-qcom` 永久 defer → 无 UDC/g_serial → PC 无 USB 枚举；无 UFS → init 无法挂载 super；无显示驱动 → 画面停在第一屏。已加 `CONFIG_INTERCONNECT_QCOM_SM8150=y` 与 workflow 断言。
+- **根因 2**：ramoops 布局（console-size=4M/pmsg=2M）与原厂（record=2M/pmsg=2M/ecc=0x10/max-reason=4，无 console）不同，原厂 pstore 无法读取 6.18 日志。已改为与原厂完全一致，使 6.18 panic dump 可经原系统 `/sys/fs/pstore/dmesg-ramoops-*` 读回（两内核区顺序在无 console/ftrace 时一致）。
+- 待办：推送 CI；下载新 artifact 后用 `rdinit=/nonexistent` 诊断镜像重试真机，读取 pstore dump 定位剩余 defer/失败驱动，再恢复正常启动镜像。
