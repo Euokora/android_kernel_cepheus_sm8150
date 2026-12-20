@@ -25,3 +25,10 @@
   2. `ccache` 缓存编译中间产物（`runner.temp/ccache`，key 含 `github.sha`，restore-keys 前缀按 clang 版本）：内核 Makefile 硬赋值 `CC=clang`，故用 PATH 前置的 clang wrapper（`exec ccache <real clang> "$@"`）让所有 make 调用透明走 ccache；`compiler_check='%compiler% --version'` 保证缓存恢复后命中稳定；job summary 打印命中率。
   3. 未改 Free disk（104s 为磁盘 I/O 硬成本，改动风险大于收益）。
 - 本地校验：YAML 解析通过（24 步）、wrapper 脚本 `sh -n` 通过、printf 生成内容正确。未推送：当前 UFS 修复 CI（50598862461）仍在跑，避免 push 触发额外 run；待 UFS 真机验证后再推送。
+
+## 补充（2026-12-20 16:5x，诊断 #4 结果）
+
+- UFS power-domain 修复**已验证生效**：`5c136b5be` 真机日志不再有 `link startup failed`。该修复方向确认正确。
+- **新阻断点**：init first-stage mount 因 `/dev/block/by-name/system` 在 10 秒超时内未生成而失败（`InitFatalReboot` → 循环重启）。根因是 UFS 存储探测完成太晚（约 9 秒，sda 在 InitFatalReboot 之后才出现），分区/by-name 未就绪。原厂 4.14 的 UFS 明显更快。
+- 关键早期日志（29KB）被 g_serial 8KB 控制台回放缓冲丢弃，无法确认 UFS probe 慢的精确原因。已把 `GS_CONSOLE_BUF_SIZE` 从 8192 提升到 128KB（drivers/usb/gadget/function/u_serial.c），下次真机可拿到完整 UFS probe 日志。
+- 用户要求本次不刷机实测（要用设备），已回刷原厂 boot/dtbo 恢复。改动本地暂存，待下次真机验证时推送。

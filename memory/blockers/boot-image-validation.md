@@ -65,3 +65,20 @@
   1. 本地 `sm8150.dtsi` 的 `ufs_mem_hc` **缺 `power-domains = <&gcc UFS_PHY_GDSC>`**（qaz 有）。UFS 控制器 GDSC 未打开 → PHY link startup 失败。已补。
   2. 我们在 board DTS 手动加的 `reset-gpios`/`vcc`/`vccq`/`vccq2`/`vdda-phy`/`vdda-pll` supply 与 qaz 成功配置不符；`ufshcd_populate_vreg()` 对缺失 supply 按 always-on 处理，移除安全。已简化 board UFS 覆盖为仅 `status="okay"`。
 - 设备已通过 fastboot 回刷原厂 boot/dtbo 恢复（原 4.14.357，adb 在线）。待推送新构建验证。
+
+## 真机诊断 #4（2026-12-20 16:45–16:50，5c136b5be：UFS power-domain 修复 + display）
+
+- 用户要求：本次刷回原备份、不再真机实测（用户要用设备），先离线修复。设备已通过 fastboot 回刷原厂 boot/dtbo 恢复（4.14.357，adb 在线）。
+- **进展 1（UFS power-domain 修复生效）**：本次日志**不再有** `link startup failed`；出现 `Fixed dependency cycle(s) ufshc<->phy`（fw_devlink 正常解析），说明 UFS 控制器/iphy probe 通过了。`power-domains=<&gcc UFS_PHY_GDSC>` 是正确修复。
+- **进展 2（屏幕驱动有迹象）**：日志有 display-subsystem/dsi/panel@0 的 dependency cycle 解析；用户肉眼确认屏幕有显示迹象 → DRM_CLIENT_LOG + EA8076 panel 节点已在工作（待完整验证）。
+- **新阻断点**：init first-stage mount 仍失败，但原因变了：
+  - `init: [libfstab] ReadFstabFromDt(): failed to read fstab from dt`
+  - `init: realpath failed: /dev/block/by-name/system: No such file or directory`
+  - `init: Failed to create devices required for first stage mount` → `InitFatalReboot: signal 6` → 循环重启
+  - 关键时间线：内核 2.9s 处理 dependency cycle，`Freeing unused kernel memory` 在 9.4s，`Run /init` 在 9.42s，`sd 0:0:0:0: [sda]` 直到 9.6s（InitFatalReboot 之后）才出现。即 **UFS 存储探测慢（约 9 秒），分区 sdaN / by-name 符号链接在 init 10 秒超时前未就绪**。
+  - 中间约 29KB 关键 UFS probe 日志被 g_serial 8KB 控制台缓冲丢失（`[missed 28957 bytes]`），无法确认 UFS 是否有重试/超时。
+- 日志：`E:/Cepheus/artifacts/serial-live-20261220-164533.log`（69KB，780 行）。
+- 下一步离线方向（待下次真机验证）：
+  1. 排查 UFS probe 为何慢（9s）：检查是否有 link startup 重试（DME_LINKSTARTUP 超时重试）、ICC/时钟/GDSC 依赖；可用 `initcall_debug` 但会放大日志（改用 pstore 或提高 g_serial 缓冲）。
+  2. Android first-stage mount 依赖 `ro.boot.boot_devices=soc/1d84000.ufshc`（cmdline 已有），ueventd 需为 UFS 分区生成 by-name；确认 ramdisk 的 fstab 与 ueventd.rc 是否在（ROM ramdisk 保留，应存在）。
+  3. 可考虑延长 init 分区等待（临时 `ro.init.fstab` 或 init 的 `timeout`），但根因是 UFS 慢，优先修 UFS。
