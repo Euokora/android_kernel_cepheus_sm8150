@@ -21,3 +21,9 @@
 
 - legacy `g_serial` 占用 UDC，adb/configfs 无法并行；待系统启动问题解决后再切换。
 - 充电/电池、显示、WiFi/BT、传感器、音频、NFC、Modem 仍未实现；最小可交互启动仍需显示与 adb。
+
+## 补充（2026-12-20 推送前静态审计）
+
+- 发现缺口：`CONFIG_QCOM_PDC` 未启用，但 `sm8150.dtsi` 的 `pdc` 节点被 `usb_1` 的 `interrupts-extended`（`<&pdc 9/8/6>`）引用；无 PDC 驱动时 `of_irq_get()` 返回 `-EPROBE_DEFER`，USB wakeup IRQ 无法建立。已在 `cepheus.config` 增加 `CONFIG_QCOM_PDC=y` 并在 workflow 断言；PDC 同时为 suspend/resume 唤醒链所需。
+- 其他静态确认：`ARM_SMMU_QCOM` 由 `def_tristate y`（`ARCH_QCOM=y`）自动启用并 `select QCOM_SCM`，`apps_smmu` 支持 `qcom,sm8150-smmu-500`；`dm-linear.o` 随 `BLK_DEV_DM=y` 无条件编译，super 动态分区所需 DM/verity/ext4/f2fs/erofs 均为 `=y`；`MODULE_SIG=y` 但未设 `MODULE_SIG_FORCE`，未签名 vendor 模块可加载；LineageOS cepheus boot 分区 128 MiB、header v2，AnyKernel3 尺寸余量充足。
+- `g_serial` 控制台缓冲 `GS_CONSOLE_BUF_SIZE=8192`：早期启动日志回放仅保留约 8 KiB，需在启动时尽快打开 PC 端 COM 口捕获后续实时日志（详见 `docs/modules/usb-debug.md` §4）。

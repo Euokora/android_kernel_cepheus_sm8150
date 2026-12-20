@@ -31,6 +31,7 @@
 ## 3. 配置（`device/xiaomi/cepheus/cepheus.config`）
 
 ```
+CONFIG_QCOM_PDC=y
 CONFIG_USB_DWC3_QCOM=y
 CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
 CONFIG_USB_ROLE_SWITCH=y
@@ -44,13 +45,16 @@ CONFIG_U_SERIAL_CONSOLE=y
 ```
 
 - 这些符号均由 workflow 合并后断言 `=y`。
+- `QCOM_PDC`：`sm8150.dtsi` 的 `pdc` 节点是 SM8150 标准 wakeup 中断控制器，`usb_1` 的 `interrupts-extended` 引用了 `<&pdc 9/8/6>`（dp/dm/ss HS PHY wake IRQ）；不启用该驱动时 `pdc` 的 irq domain 不存在，`of_irq_get()` 对这些中断返回 `-EPROBE_DEFER`，USB glue 无法请求 wakeup IRQ（suspend/resume 唤醒链路不完整）。已补 `CONFIG_QCOM_PDC=y`。
 - `gki_defconfig` 已含 `USB_DWC3=y`、`USB_GADGET=y`、`USB_CONFIGFS*`、`TYPEC=y`、`TYPEC_TCPM=y`。
 
 ## 4. USB 串口内核日志机制
 
-- 使用内核 legacy `g_serial`（`CONFIG_USB_G_SERIAL=y`，CDC ACM，`use_acm=true` 默认），内建 `U_SERIAL_CONSOLE`。DWC3 UDC（`a600000.usb`）就绪后 `g_serial` 自动绑定，`gserial_alloc_line(0)` 注册 `ttyGS0` 控制台（`CON_PRINTBUFFER` 会回放内核 log buffer 中已有日志）。
-- 卡刷包 `anykernel.sh` 通过 `patch_cmdline "console=ttyGS0" "console=ttyGS0"` 在 boot cmdline 追加 `console=ttyGS0`（保留原 cmdline；重复刷入不会重复追加）。
-- PC 侧：连接 USB-C 后在开机前/启动过程中打开串口设备（Linux `/dev/ttyACM0`，Windows 设备管理器中的 USB 串行设备；CDC ACM 对波特率不敏感，常用 115200 8N1、无流控）。
+- 使用内核 legacy `g_serial`（`CONFIG_USB_G_SERIAL=y`，CDC ACM，`use_acm=true` 默认），内建 `U_SERIAL_CONSOLE`。DWC3 UDC（`a600000.usb`）就绪后 `g_serial` 自动绑定（6.18 gadget bus：driver 先注册、UDC 后出现时自动 bind），`gserial_alloc_line(0)` → `gs_console_init()` 注册 `ttyGS0` 控制台（`CON_PRINTBUFFER` 回放 log buffer）。
+- `dr_mode="otg"` + `usb-role-switch` 未设置 `role-switch-default-mode` 时，DWC3 `drd.c` 默认进入 peripheral（`DWC3_GCTL_PRTCAP_DEVICE`）启动 gadget，因此即使 Type-C/TCPM 尚未完成 CC 检测也能注册 UDC；TCPM attach 后再经 connector graph 的 role-switch 链路切换角色。
+- **控制台缓冲限制（源码事实）**：`u_serial.c` 的 `GS_CONSOLE_BUF_SIZE = 8192`。`register_console()` 回放时若早期 log 超过 8 KiB，只保留最先写入 FIFO 的部分（FIFO 满后新数据丢弃并计数 `missed`）；host 打开 CDC ACM 数据接口（`gs_console_connect`，通常需 PC 端打开 COM 口触发 set_alt）后开始实时输出。抓取早期 log 应在启动前就持续轮询/打开新出现的 COM 口，减少 `CON_PRINTBUFFER` 回放窗口内的丢失。
+- 卡刷包 `anykernel.sh` 通过 `patch_cmdline "console=ttyGS0" "console=ttyGS0"` 在 boot cmdline 追加 `console=ttyGS0`（`patch_cmdline` 第一参数为匹配名，找不到 `console=ttyGS0` 时追加第二参数；保留原 cmdline，重复刷入幂等）。
+- PC 侧：连接 USB-C 后尽快打开串口设备（Linux `/dev/ttyACM0`，Windows 设备管理器中的 USB 串行设备；CDC ACM 对波特率不敏感，常用 115200 8N1、无流控）。
 
 ### 已知限制（须在真机阶段确认）
 
