@@ -35,3 +35,14 @@
 - KMI：仅使用 KMI 符号（`docs/kmi-used-symbols.md`）；CI `check_kmi_symbols.sh` 验证 `.ko`；未修改 `gki/aarch64/symbols`。
 - 触碰规则：未启用 SUSFS/KPM；未复制 4.14/qaz 驱动代码（仅提取协议常量与流程事实）；未 `git push --force`。
 - 不满足项（写入 blocker）：v1 不含固件加载与 CRC/CX/panel init，若真机 sensing 不生效需决策固件方案。
+
+## CI 结果（一次通过）
+
+- run `50560959092`（head `bebec2e221a3`），结论 **success**，耗时约 26 分钟（00:44:16Z → 01:10:17Z，job `156011178618`）。
+- 步骤结果：Build Image/modules/DTB ✅；kernel.release/UTS/banner = `6.18.39-Euokora-bebec2e221a3` ✅；
+  `dtbs_check`（含 `touchscreen@49` 与新 binding `st,fts.yaml`）✅；
+  `Build vendor modules`（`cepheus_dummy` + `cepheus_touch`）✅；
+  `Check vendor modules only use KMI symbols`（两个 `.ko`）✅；KMI 符号表未改动 ✅；artifacts 上传 ✅。
+- 产物：`kernel-6.18.39-Euokora-bebec2e221a3`（63,601,322 bytes；含 Image、System.map、config、modules tar、
+  cepheus dtb、`cepheus_dummy.ko`、`cepheus_touch.ko`、含两模块的 `vendor-ramdisk-modules-*.cpio.gz`、build log）。
+- 备注：本地未编译（规则 19/20）；驱动源码为一次写入即通过编译与 KMI 校验。下一步为真机验证（见 `memory/blockers/touch-v1-device-validation.md`）。
