@@ -1,0 +1,62 @@
+### AnyKernel3 Ramdisk Mod Script
+## osm0sis @ xda-developers
+## Adapted for Xiaomi Mi 9 (cepheus): A-only legacy boot partition with
+## Android boot image header v2 (no init_boot/vendor_boot; retrofit dynamic
+## partitions keep boot outside the super partition).
+
+### AnyKernel setup
+# global properties
+properties() { '
+kernel.string=Cepheus ACK 6.18 GKI (Euokora) with BakaSU
+do.devicecheck=1
+do.modules=0
+do.systemless=0
+do.cleanup=1
+do.cleanuponabort=0
+device.name1=cepheus
+device.name2=
+device.name3=
+device.name4=
+device.name5=
+supported.versions=
+supported.patchlevels=
+supported.vendorpatchlevels=
+'; } # end properties
+
+
+### AnyKernel install
+## boot files attributes
+boot_attributes() {
+set_perm_recursive 0 0 755 644 $RAMDISK/*;
+set_perm_recursive 0 0 750 750 $RAMDISK/init* $RAMDISK/sbin;
+} # end attributes
+
+# boot shell variables
+# cepheus is A-only: the legacy boot partition is a raw physical partition
+# (outside the retrofit super partition) and there is no init_boot/vendor_boot.
+BLOCK=/dev/block/bootdevice/by-name/boot;
+IS_SLOT_DEVICE=0;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=auto;
+
+# import functions/variables and setup patching - see for reference (DO NOT REMOVE)
+. tools/ak3-core.sh;
+
+# boot install
+dump_boot;
+
+# Register the GKI-compatible cepheus touch vendor module for first-stage
+# init loading from the boot ramdisk (/lib/modules/modules.load).
+if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
+  set_perm 0 0 755 "$RAMDISK/lib/modules";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/cepheus_touch.ko";
+  if [ ! -f "$RAMDISK/lib/modules/modules.load" ]; then
+    : > "$RAMDISK/lib/modules/modules.load";
+  fi;
+  grep -q '^cepheus_touch\.ko$' "$RAMDISK/lib/modules/modules.load" || \
+    echo 'cepheus_touch.ko' >> "$RAMDISK/lib/modules/modules.load";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
+fi;
+
+write_boot;
+## end boot install

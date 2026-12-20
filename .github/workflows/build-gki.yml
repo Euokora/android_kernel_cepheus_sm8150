@@ -93,7 +93,8 @@ jobs:
           for sym in PINCTRL PINCTRL_MSM PINCTRL_SM8150 COMMON_CLK_QCOM QCOM_CLK_RPMH \
                      SM_GCC_8150 QCOM_RPMH QCOM_COMMAND_DB QCOM_RPMHPD ARM_SMMU \
                      SCSI_UFS_QCOM PHY_QCOM_QMP_UFS REGULATOR_QCOM_RPMH \
-                     SCSI_UFS_CRYPTO QCOM_INLINE_CRYPTO_ENGINE; do
+                     SCSI_UFS_CRYPTO QCOM_INLINE_CRYPTO_ENGINE \
+                     I2C I2C_QCOM_GENI QCOM_GPI_DMA; do
             if ! grep -qE "^CONFIG_${sym}=y$" out/.config; then
               echo "::error title=Missing config::CONFIG_${sym} not enabled after fragment merge"
               grep -E "^(# )?CONFIG_${sym}[ =]" out/.config || true
@@ -234,19 +235,48 @@ jobs:
           mkdir -p dist/vendor_modules
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
           cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
-          # Vendor ramdisk fragment (modules overlay for vendor_boot):
-          # /lib/modules/{cepheus_dummy,cepheus_touch}.ko + modules.load, read
-          # by Android first-stage init.
-          VR="${RUNNER_TEMP}/vendor_ramdisk"
-          rm -rf "${VR}"
-          mkdir -p "${VR}/lib/modules"
-          cp vendor_modules/cepheus_dummy/cepheus_dummy.ko "${VR}/lib/modules/"
-          cp vendor_modules/cepheus_touch/cepheus_touch.ko "${VR}/lib/modules/"
-          printf '%s\n' 'cepheus_dummy.ko' 'cepheus_touch.ko' > "${VR}/lib/modules/modules.load"
-          ( cd "${VR}" && find . -print0 | cpio --null -o --format=newc 2>/dev/null | gzip -9 ) \
-            > "dist/vendor-ramdisk-modules-${KVER}.cpio.gz"
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
           ls -lh dist dist/vendor_modules
+
+      - name: Package AnyKernel3 flashable zip (cepheus legacy boot)
+        run: |
+          set -euo pipefail
+          # cepheus is A-only with a raw legacy boot partition (header v2,
+          # Image + DTB + ramdisk in boot; no init_boot/vendor_boot; boot is
+          # outside the retrofit super partition).  AnyKernel3 repacks the
+          # current ROM's boot image in place, preserving its ramdisk/cmdline.
+          AK="${RUNNER_TEMP}/anykernel3"
+          rm -rf "${AK}"
+          cp -a packaging/anykernel3 "${AK}"
+          cp out/arch/arm64/boot/Image "${AK}/Image"
+          cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
+          mkdir -p "${AK}/ramdisk/lib/modules"
+          cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
+          test -x "${AK}/META-INF/com/google/android/update-binary"
+          test -x "${AK}/tools/magiskboot"
+          test -x "${AK}/tools/busybox"
+          sh -n "${AK}/anykernel.sh"
+          ZIP="dist/cepheus-AnyKernel3-${KVER}.zip"
+          rm -f "${ZIP}"
+          ( cd "${AK}" && zip -r -9 "${GITHUB_WORKSPACE}/${ZIP}" * )
+          unzip -Z1 "${ZIP}" > "${RUNNER_TEMP}/ak3-list.txt"
+          for f in anykernel.sh Image dtb \
+                   ramdisk/lib/modules/cepheus_touch.ko \
+                   META-INF/com/google/android/update-binary \
+                   META-INF/com/google/android/updater-script \
+                   tools/ak3-core.sh tools/magiskboot tools/busybox \
+                   LICENSE LICENSE.magisk LICENSE.busybox; do
+            if ! grep -qxF "${f}" "${RUNNER_TEMP}/ak3-list.txt"; then
+              echo "::error title=AK3MissingFile::${f} not in ${ZIP}"
+              exit 1
+            fi
+          done
+          cmp <(unzip -p "${ZIP}" Image) out/arch/arm64/boot/Image
+          cmp <(unzip -p "${ZIP}" dtb) out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+          unzip -l "${ZIP}" > dist/anykernel3-contents.txt
+          sha256sum "${ZIP}" > dist/SHA256SUMS
+          echo "AnyKernel3 zip: ${ZIP} ($(stat -c %s "${ZIP}") bytes)"
+          cat dist/SHA256SUMS
 
       - name: Write job summary
         run: |
@@ -258,7 +288,8 @@ jobs:
             echo "- BakaSU: \`CONFIG_KSU=y\`, hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
-            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor-ramdisk-modules-${KVER}.cpio.gz\`"
+            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
+            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` into boot ramdisk \`/lib/modules\`)"
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload artifacts

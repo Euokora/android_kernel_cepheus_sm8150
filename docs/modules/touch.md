@@ -1,7 +1,7 @@
 # 模块：触控（ST FTS521 / FingerTipS）
 
 - 日期：2026-12-20
-- 状态：**阶段 3 已实现（v1，CI 验证中）**
+- 状态：**阶段 3 已实现（v1，CI 已通过）；I2C/GPI DMA 依赖修复与卡刷包封装待 CI / 真机验证**
 - 模块产物：`vendor_modules/cepheus_touch/cepheus_touch.ko`（外部 vendor 模块；KMI 符号清单见 `docs/kmi-used-symbols.md`）
 - 源码：`vendor_modules/cepheus_touch/cepheus_touch.c`、`Kbuild`/`Makefile`
 - DT：`ack-6.18/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dts`（`&i2c17` → `touchscreen@49`）+ 新 binding `ack-6.18/Documentation/devicetree/bindings/input/touchscreen/st,fts.yaml`
@@ -55,7 +55,8 @@
 - `/` 新增 `vreg_touch_vddio: regulator-touch-vddio`（`regulator-fixed`，1.8 V，`startup-delay-us = <4000>`，`enable-active-high`，`regulator-boot-on`，`gpios = <&tlmm 84 GPIO_ACTIVE_HIGH>`）。
 - `&apps_rsc` → `regulators-1`（PM8150L）：新增 `vdd-l1-l8-supply = <&vreg_s4a_1p8>` 与 `vreg_l1c_1p8: ldo1`（1.8 V，`RPMH_REGULATOR_MODE_HPM`）。
 - `&tlmm`：新增 `touchscreen_active`（gpio122/gpio12，pull-up，drive 8）、`touchscreen_int_sleep`（gpio122 输入 pull-down）、`touchscreen_reset_sleep`（gpio12 输出低）。
-- `&qupv3_id_2`、`&i2c17`（400 kHz）`status = "okay"`。
+- `&qupv3_id_2`、`&gpi_dma2`（i2c17 的 tx/rx DMA 通道）、`&i2c17`（400 kHz）`status = "okay"`。
+- 配置依赖（`device/xiaomi/cepheus/cepheus.config`）：`CONFIG_I2C=y`、`CONFIG_I2C_QCOM_GENI=y`、`CONFIG_QCOM_GPI_DMA=y`（QUPv3 的 FIFO 接口被禁用，GENI I2C probe 必须拿到 GPI DMA 通道，`gpi_dma2` 节点未启用时 i2c17 无法 probe → touch 无法 probe）。
 - `&i2c17` → `touchscreen@49`：
   - `compatible = "st,fts"`；`reg = <0x49>`；
   - `interrupt-parent = <&tlmm>`；`interrupts = <122 IRQ_TYPE_LEVEL_LOW>`；
@@ -117,15 +118,15 @@
 
 ## 5. 验证状态
 
-- [x] 驱动与 DTS/binding 已写入并本地提交前检查（`git diff --stat`、`sh -n scripts/check_kmi_symbols.sh`）。
-- [ ] CI：Image + modules + DTB 构建、`dtbs_check`（新节点 + `st,fts.yaml`）、`cepheus_touch.ko` 编译、KMI 符号检查、vendor ramdisk 打包（推送后由 Actions 执行）。
-- [ ] 真机：`dmesg` probe 成功日志（`FTS521 touchscreen ready: 1080x2340, 10 contacts, wake gesture enabled`）、`FTS521 system info` 版本日志；≥10 点触摸；关屏→双击/亮屏→触摸立即可用；suspend/resume 循环无超时/错误。
+- [x] CI：Image + modules + DTB 构建、`dtbs_check`（新节点 + `st,fts.yaml`）、`cepheus_touch.ko` 编译、KMI 符号检查（run `50560959092` 通过）。
+- [ ] CI（新提交）：`CONFIG_I2C`/`CONFIG_I2C_QCOM_GENI`/`CONFIG_QCOM_GPI_DMA` 断言、`&gpi_dma2` 启用后的 `dtbs_check`、AnyKernel3 卡刷包封装与校验。
+- [ ] 真机：`dmesg` probe 成功日志（`FTS521 touchscreen ready: 1080x2340, 10 contacts, wake gesture enabled`）、`FTS521 system info` 版本日志；≥10 点触摸；关屏→双击/亮屏→触摸立即可用；suspend/resume 循环无超时/错误。使用 `cepheus-AnyKernel3-<KVER>.zip` 在 recovery 对现有 `boot` 分区原地替换 Image/DTB，并把 `cepheus_touch.ko` 注入 boot ramdisk `/lib/modules`。
 - 失败处理：按规则 7「失败即停」，保留完整日志，不盲目重试。
 
 ## 6. 风险与待确认
 
 1. **固件/初始化**：v1 不加载固件、不做 CRC/CX/panel init（参考驱动 probe 期也不刷写，但会做 CRC 检查与可能的 CX 恢复）。真机若出现 `controller error event`（如 `0xf3 0xa0/0xa1` CRC 错误）或 sensing 不生效，需要评估 `firmware-name` + 固件放置（`/vendor/firmware` vs vendor ramdisk）与 `LOAD_DATA`/CX 初始化流程。
-2. **probe 时序**：模块由 first-stage init 从 vendor_boot ramdisk 加载；本驱动不需要 `/vendor` 固件，probe 仅依赖 DT（regulator/GPIO/I2C，均在内核启动早期可用）。`vreg_touch_vddio` 为 `regulator-boot-on`，`vreg_l1c_1p8` 由 RPMh 驱动提供。
+2. **probe 时序**：cepheus 无 `vendor_boot` 分区，模块由 AnyKernel3 卡刷包注入 boot ramdisk `/lib/modules/modules.load`，由 first-stage init 加载（与 GKI vendor_boot 约定相同路径）；本驱动不需要 `/vendor` 固件，probe 仅依赖 DT（regulator/GPIO/I2C/GPI DMA，均在内核启动早期可用）。`vreg_touch_vddio` 为 `regulator-boot-on`，`vreg_l1c_1p8` 由 RPMh 驱动提供。若该 ROM 的 ramdisk/init 不读取 boot ramdisk `/lib/modules/modules.load`，则改在系统起来后手动 `insmod` 验证（需先解决 USB/adb 或 UART 日志）。
 3. **唤醒**：v1 在 suspend 期间以低功耗双击手势 + IRQ wake 支持点屏唤醒（对应 `wakeup-source`）；需 Android 侧 `KEY_WAKEUP` 映射（Generic.kl `WAKEUP`）与系统设置的“双击唤醒”策略配合；若用户设置关闭双击，手势仍上报 KEY_WAKEUP，是否亮屏由系统策略决定。
 4. **I2C 在 suspend 窗口的访问**：采用 4.14 模式的有界等待（`resume_done` 500 ms），若真机出现 resume 超时告警或唤醒失败，按 blocker 记录调整（例如在 resume 回调中延迟重初始化）。
 5. **硬件细节待真机确认**：`vreg_touch_vddio` 电压按 1.8 V 设定（4.14 未给电压）；`ABS_MT_TOUCH_MINOR` 固定 1（与 4.14 触摸状态一致）；触摸按键与手势（非双击）、FOD、proc/sysfs 调试节点不在 v1 范围。

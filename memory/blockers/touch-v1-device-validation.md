@@ -28,3 +28,8 @@
 
 - run `50560959092`（commit `bebec2e22`）全绿：`dtbs_check`（新节点 + `st,fts.yaml`）、`cepheus_touch.ko` 编译、KMI 符号检查、vendor ramdisk（`cepheus_dummy.ko`+`cepheus_touch.ko`+`modules.load`）与 artifacts 均通过/完成。
 - 剩余验证项仅为真机（见上文“待验证 2”与“风险”）；若真机探测/触摸/唤醒失败，请提供 `dmesg` 日志，按规则 7 失败即停分析。
+
+## 补充（2026-12-20，boot 卡刷包与 I2C 依赖修复）
+
+- 发现并修复运行依赖缺口：gki_defconfig 未启用 I2C GENI，且 i2c17 需 GPI DMA 通道（QUPv3 FIFO 禁用）；`cepheus.config` 新增 `CONFIG_I2C=y`、`CONFIG_I2C_QCOM_GENI=y`、`CONFIG_QCOM_GPI_DMA=y`，board DTS 启用 `&gpi_dma2`。此前 CI 只覆盖编译与 KMI，未覆盖该依赖。
+- 新增 AnyKernel3 卡刷包（boot 分区 header v2，无 init_boot/vendor_boot），将 `cepheus_touch.ko` 注入 boot ramdisk `/lib/modules/modules.load`；原 vendor_boot 风格 cpio 产物移除。验证项见 `memory/blockers/boot-image-validation.md`，仍需推送触发 CI 与真机验证。

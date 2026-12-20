@@ -1,0 +1,30 @@
+# AnyKernel3 flashable zip runtime (cepheus)
+
+This directory is the minimal AnyKernel3 runtime committed to this repository so
+that `.github/workflows/build-gki.yml` can package a flashable zip without
+network access: the workflow only assembles files already in the repository
+plus the freshly built `Image`, DTB and `cepheus_touch.ko`.
+
+- Upstream: <https://github.com/osm0sis/AnyKernel3>
+- Pinned commit: `41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1`
+- Included files: `META-INF/com/google/android/{update-binary,updater-script}`,
+  `tools/{ak3-core.sh,magiskboot,busybox}`, `LICENSE`.
+- `anykernel.sh` is adapted from the upstream template for Xiaomi Mi 9
+  (cepheus): A-only raw `boot` partition, legacy boot image header v2,
+  no `init_boot`/`vendor_boot`; it overlays the GKI vendor module
+  `cepheus_touch.ko` into the boot ramdisk `/lib/modules` and appends it to
+  `modules.load`, then replaces the kernel and DTB in the existing boot image
+  in place (preserving the ROM ramdisk and boot command line).
+- Optional upstream tools not used on this legacy boot-only target
+  (`fec`, `httools_static`, `lptools_static`, `magiskpolicy`,
+  `snapshotupdater_static`) are intentionally not bundled.
+
+Binary provenance for GPL compliance:
+
+- `tools/magiskboot`: from Magisk (topjohnwu/Magisk), GPL-3.0; see
+  `LICENSE.magisk` and <https://github.com/topjohnwu/Magisk>.
+- `tools/busybox`: from AnyKernel3's bundled BusyBox build, GPL-2.0; see
+  `LICENSE.busybox` and <https://busybox.net>.
+- AnyKernel3 scripts/template: BSD-3-Clause, see `LICENSE`.
+
+The zip includes `LICENSE`, `LICENSE.magisk` and `LICENSE.busybox`.

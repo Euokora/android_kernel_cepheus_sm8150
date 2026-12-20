@@ -284,6 +284,11 @@
 	status = "okay";
 };
 
+/* GPI DMA channels used by i2c17 (touchscreen) on QUPv3 wrap 2. */
+&gpi_dma2 {
+	status = "okay";
+};
+
 &i2c17 {
 	clock-frequency = <400000>;
 	status = "okay";
