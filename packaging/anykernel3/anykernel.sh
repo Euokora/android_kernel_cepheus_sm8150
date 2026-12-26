@@ -77,5 +77,23 @@ if [ -f "$RAMDISK/lib/modules/kernelsu.ko" ]; then
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 
+# Register the in-tree feature modules (WiFi/BT, NFC, LEDs) staged by the
+# workflow.  cepheus-modules.load holds their names in dependency order as
+# resolved by depmod/modprobe during the build; append them to modules.load.
+if [ -f "$RAMDISK/lib/modules/cepheus-modules.load" ]; then
+  set_perm 0 0 755 "$RAMDISK/lib/modules";
+  if [ ! -f "$RAMDISK/lib/modules/modules.load" ]; then
+    : > "$RAMDISK/lib/modules/modules.load";
+  fi;
+  set_perm 0 0 644 "$RAMDISK/lib/modules/"*.ko;
+  while IFS= read -r mod; do
+    [ -n "$mod" ] || continue;
+    grep -q "^${mod}$" "$RAMDISK/lib/modules/modules.load" || \
+      echo "$mod" >> "$RAMDISK/lib/modules/modules.load";
+  done < "$RAMDISK/lib/modules/cepheus-modules.load";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/cepheus-modules.load";
+fi;
+
 write_boot;
 ## end boot install

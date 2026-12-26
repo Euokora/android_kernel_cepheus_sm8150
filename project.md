@@ -15,9 +15,18 @@
 
 ---
 
-## 当前状态（2026-12-26）
+## 当前状态（2026-12-27）
 
 - 基线迁移完成：`ack-6.18/` 已移除，`ack-7.3/`（`android18-7.3-lts`，7.3.6，commit `eeb97cbfb69f`）已导入，`scripts/verify_kernel_tree.sh` PASS。
+- 阶段 4 批次 1（树内驱动启用：板级 DTS + `cepheus.config` + 模块打包，不改驱动源码，详见 `docs/modules/batch1-peripherals.md`）：
+  - 按键：`gpio-keys`（PM8150 GPIO6 音量上、TLMM97 AI 键）+ `pon_pwrkey`/`pon_resin`（`CONFIG_INPUT_PM8941_PWRKEY=y`，内建）。
+  - LED：`&pm8150l_flash`（白/黄闪光灯）+ `&pm8150l_lpg`（红色状态灯），`CONFIG_LEDS_QCOM_FLASH=m`、`CONFIG_LEDS_QCOM_LPG=m`。
+  - NFC：`&i2c9` `nxp,nxp-nci-i2c`（TLMM47 IRQ、48 firmware、103 enable），`CONFIG_NFC_NXP_NCI_I2C=m` 等。
+  - WiFi：`&wifi`（`qcom,wcn3990-wifi`，ath10k SNOC），`CONFIG_WLAN_VENDOR_ATH=y`、`CONFIG_ATH10K_SNOC=m`；补充 PM8150/PM8150L LDO 1a/7a/2c/11c。
+  - Bluetooth：`&uart13` `qcom,wcn3998-bt`（hci_qca），`CONFIG_BT_HCIUART_QCA=y`、`CONFIG_BT_HCIUART=m`。
+  - 模块注入：workflow 用 `depmod`/`modprobe --show-depends` 解析依赖闭包并生成 `dist/ramdisk_modules/cepheus-modules.load`，AnyKernel3 把闭包 `.ko` 放入 ramdisk `/lib/modules/`，由 `anykernel.sh` 按依赖顺序追加到 `modules.load`。
+  - 运行时阻塞：WiFi/BT/remoteproc 等固件在 first-stage init（`/vendor` 挂载前）不可用；WiFi/NFC/BT 的 Android HAL 兼容性待 ROM 移植阶段解决，见 `memory/blockers/ack73-feature-runtime-firmware.md`。
+
 - `ack-7.3/` 内保留的板级必要改动（洁净基线之外的唯一例外）：
   - `arch/arm64/boot/dts/qcom/sm8150.dtsi`：standalone ICE 节点、UFS `power-domains = <&gcc UFS_PHY_GDSC>`、`qcom,ice`、`ice crypto@1d90000`（`refgen` 与 DSI `refgen-supply` 7.3 上游已有）；
   - 板级 DTS：`arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dts`（reserved-memory、regulator、UFS/USB/Type-C、触控 FTS521、显示 EA8076 panel、ramoops、RPMh/ICC 等）；
@@ -295,6 +304,12 @@ cepheus-gki/
 3. 刷入 AnyKernel3 / fastboot boot 镜像，抓 `ttyGS0` 串口日志定位 first-stage init 与 UFS 时序问题。
 4. 逐硬件补齐：触控 → 显示 → 充电/电池 → 传感器 → 音频 → 连接性 → Modem 等。
 
+### 阶段 E：硬件驱动移植（进行中）
+
+1. 批次 1（已实现，待 CI 验证）：按键、LED（flash/LPG）、NFC（nxp-nci）、WiFi（ath10k WCN3990）、Bluetooth（hci_qca WCN3998）——全部使用 7.3 树内驱动，仅 DTS + 配置 + 模块打包，见 `docs/modules/batch1-peripherals.md`。
+2. 批次 2（待规划，需新写 vendor 模块或树内驱动移植）：充电/电池（PM8150B charger/FG、SMB1390、IDTP9220 无线充）、haptics（PM8150B）、传感器（LSM6DS3TR-C / AK09918 / TCS3701，先确认 SLPI 还是 AP 侧访问）、音频（WCD9340/CS35L41 + LPASS/ASoC machine）、相机（CAMSS SM8150）、Modem/IPA v4.1、GPU（Adreno 640，zap 固件需在探测前可用）。
+3. 固件准备（阻塞 WiFi/BT/remoteproc/GPU 真机功能）：需决策把固件放入 boot ramdisk 或刷机时从 ROM vendor 分区复制，见 `memory/blockers/ack73-feature-runtime-firmware.md`。
+
 ---
 
 ## 验证循环
@@ -358,4 +373,4 @@ workflow 只能使用仓库内已提交的 `ack-7.3/` 源码以及仓库内已�
 
 ---
 
-当前阶段：**ACK 7.3 LTS 基线迁移收尾（阶段 B/C 已实现，待 GitHub Actions 验证）** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 源码已移至 `third_party/bakasu/` 作为外部 LKM 构建；面板驱动已适配 7.3 DRM panel API；7.3 分支 KMI 符号列表缺口（缺 partner 列表）待用户决策。设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。
+当前阶段：**阶段 4 批次 1（按键/LED/NFC/WiFi/BT 树内驱动启用）已实现，待 GitHub Actions 验证** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 在 `third_party/bakasu/` 作为外部 LKM 构建；7.3 KMI 静态门禁缺口按用户决定暂放一边（先推进硬件驱动）；设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。

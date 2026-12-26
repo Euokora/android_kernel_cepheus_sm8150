@@ -32,3 +32,8 @@
 2. **坚持严格 KMI 列表**：需上游补 partner 列表或由用户提供可用的 7.3 KMI 列表；否则触控需替换
    `pm_stay_awake`/`pm_relax` 等用法，BakaSU LKM 也需按 7.3 通用列表裁剪（可能不可行）。
 3. **暂缓该门禁**：先让 CI 跑完整构建拿到产物，KMI 检查标注为 blocker 待解决；不推荐静默跳过。
+
+## 状态更新（2026-12-27）
+
+- 用户决定：7.3 KMI 静态门禁问题暂放一边，先推进硬件驱动移植（批次 1：按键/LED/NFC/WiFi/BT 树内驱动启用）。
+- 该 blocker 仍待解决：CI 的 `Check vendor modules only use KMI symbols` 步骤仍按不完整列表校验 `cepheus_dummy/cepheus_touch`；待用户确认改为对 `out/Module.symvers` 校验后再修。BakaSU LKM 不参与该 KMI 步骤，当前只影响触控模块的静态检查。

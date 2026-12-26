@@ -49,7 +49,7 @@
 
 ## 4. 待后续阶段补齐 binding 的节点（本阶段未加入 DTS）
 
-触控节点已在阶段 3 加入（见 §3）。充电/电池、传感器、面板、音频、NFC、WiFi/BT、Modem、相机等节点尚未加入；对应阶段先补 binding 文档并通过 dtbs_check 后再加入，不引用未验证的兼容项。
+触控、按键、LED、NFC、WiFi、Bluetooth 节点已在阶段 3/阶段 4 批次 1 加入（见 §3、§6、§7）。充电/电池、传感器、音频、Modem、相机、GPU、haptics、无线充等节点尚未加入；对应阶段先补 binding 文档并通过 dtbs_check 后再加入，不引用未验证的兼容项。
 
 ## 5. 阶段 3 补充：USB 2.0 调试通道（`sm8150-xiaomi-cepheus.dts`）
 
@@ -77,3 +77,18 @@
 | `&mdss_dsi0` `panel@0` | `compatible = "samsung,ea8076-f1mp"`；`vddio-supply = <&vreg_l14a_1p8>`；`vcie-supply = <&vreg_disp_vci>`；`vci-supply = <&vreg_l13a_2p7>`；`reset-gpios = <&tlmm 6 GPIO_ACTIVE_LOW>`；`pinctrl-names = "panel_active", "panel_suspend"`；`pinctrl-0 = <&sde_dsi_active &sde_te_active>`；`pinctrl-1 = <&sde_dsi_suspend &sde_te_suspend>` | `display/panel/samsung,ea8076-f1mp.yaml`（自写） |
 | `&mdss_dsi0_out` | `data-lanes = <0 1 2 3>`；`remote-endpoint = <&panel_in>` | `display/msm/dsi-controller-main.yaml`（graph endpoint） |
 | `&mdss_dsi0_phy` | `status = "okay"`；`vdds-supply = <&vreg_l5a_0p875>` | `display/msm/dsi-phy-7nm.yaml`（`qcom,dsi-phy-7nm-8150`） |
+
+## 7. 阶段 4 批次 1 补充：按键 / LED / NFC / WiFi / Bluetooth
+
+| 节点/覆盖 | 关键属性 | binding |
+|---|---|---|
+| 根 `gpio-keys` + `key-vol-up` / `key-ai` | PM8150 GPIO6 音量上（active-low）、TLMM97 AI 键（`KEY_HOMEPAGE`）；`wakeup-source`；`debounce-interval` 15/39 | `input/gpio-keys.yaml` |
+| `&pon_pwrkey` / `&pon_resin` | `status = "okay"`；resin `linux,code = <KEY_VOLUMEDOWN>` | `input/qcom,pm8941-pwrkey.yaml` |
+| `&pm8150_gpios` `vol_up_pin_a` | gpio6，`normal`，`power-source = <1>`，`input-enable`，`bias-pull-up` | `pinctrl/qcom,pmic-gpio.yaml` |
+| `&pm8150l_flash` | `led-0` 白色 `led-sources = <1>`、`led-1` 黄色 `<2>`；200 mA torch / 1000 mA flash / 1.28 s | `leds/qcom,spmi-flash-led.yaml` |
+| `&pm8150l_lpg` | `led@2` / `led@3` 红色 `LED_FUNCTION_STATUS`，`function-enumerator` 0/1 | `leds/leds-qcom-lpg.yaml` |
+| `&i2c9` → `nfc@28` | `nxp,nxp-nci-i2c`，0x28；IRQ TLMM47 上升沿；`enable-gpios = <&tlmm 103>`；`firmware-gpios = <&tlmm 48>`；pinctrl 103/48/113 | `net/nfc/nxp,nci.yaml` |
+| `&uart13` → `bluetooth` | `qcom,wcn3998-bt`；`vddio/vddxo/vddrf/vddch0 = l1a/l7a/l2c/l11c`；`max-speed = <3200000>`；`qup_uart13_default/sleep`（gpio43–46，`qup13`） | `serial/qcom,serial-geni-qcom.yaml` + `net/bluetooth/qcom,wcn3990-bt.yaml` |
+| `&wifi` | `status = "okay"`；`vdd-0.8-cx-mx = l1a`、`vdd-1.8-xo = l7a`、`vdd-1.3-rfa = l2c`、`vdd-3.3-ch0 = l11c`；`qcom,calibration-variant = "xiaomi_cepheus"` | `net/wireless/qcom,ath10k.yaml`（`qcom,wcn3990-wifi`） |
+| `&apps_rsc` 新增 regulator | `regulators-0`：`vdd-l1-l8-l11-supply`、`vreg_l1a_0p75`（0.752 V）、`vreg_l7a_1p8`（1.8 V）；`regulators-1`：`vdd-l7-l11-supply`、`vreg_l2c_1p3`（1.304 V）、`vreg_l11c_3p3`（3.0–3.312 V） | `regulator/qcom,rpmh-regulator.yaml` |
+| `&tlmm` 新增 pinctrl | `ai_key_pin_a`（gpio97）、`nfc_default/sleep`（gpio48/103/113）、`qup_uart13_default/sleep`（gpio43–46） | `pinctrl/qcom,sm8150-pinctrl.yaml`（states 通用） |

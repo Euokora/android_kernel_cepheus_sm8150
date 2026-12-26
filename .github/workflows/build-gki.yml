@@ -171,6 +171,22 @@ jobs:
             grep -E '^CONFIG_DRM_CLIENT_DEFAULT' out/.config || true
             exit 1
           fi
+          for sym in BT BT_HCIUART NFC NFC_NCI NFC_NXP_NCI NFC_NXP_NCI_I2C \
+                     ATH10K ATH10K_SNOC LEDS_QCOM_FLASH LEDS_QCOM_LPG; do
+            if ! grep -qxF "CONFIG_${sym}=m" out/.config; then
+              echo "::error title=Missing config::CONFIG_${sym}=m not set after fragment merge"
+              grep -E "^(# )?CONFIG_${sym}[ =]" out/.config || true
+              exit 1
+            fi
+          done
+          for sym in BT_HCIUART_QCA WLAN_VENDOR_ATH INPUT_PM8941_PWRKEY \
+                     NEW_LEDS LEDS_CLASS LEDS_CLASS_FLASH LEDS_CLASS_MULTICOLOR; do
+            if ! grep -qxF "CONFIG_${sym}=y" out/.config; then
+              echo "::error title=Missing config::CONFIG_${sym}=y not set after fragment merge"
+              grep -E "^(# )?CONFIG_${sym}[ =]" out/.config || true
+              exit 1
+            fi
+          done
           echo "cepheus fragment applied: platform config symbols verified"
 
       - name: Build Image, modules and cepheus DTB
@@ -313,6 +329,47 @@ jobs:
           ! grep -rq "kernelsu" "${KERNEL_DIR}/drivers/Kconfig" "${KERNEL_DIR}/drivers/Makefile"
           echo "gki/aarch64/symbols unchanged; ${KERNEL_DIR} has no BakaSU sources or hooks"
 
+      - name: Stage in-tree feature modules for boot ramdisk
+        run: |
+          set -euo pipefail
+          # In-tree drivers enabled as modules by cepheus.config (WiFi/BT,
+          # NFC, LEDs).  Resolve their dependency closure with depmod/modprobe
+          # and write a dependency-ordered modules.load fragment which
+          # AnyKernel3 injects into the boot ramdisk together with the .ko
+          # files (first-stage init loads /lib/modules/modules.load in order).
+          ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash"
+          MODROOT="${RUNNER_TEMP}/modroot"
+          rm -rf "${MODROOT}"
+          mkdir -p "${MODROOT}/lib/modules/${KVER}"
+          find out -name '*.ko' -exec cp -t "${MODROOT}/lib/modules/${KVER}/" {} +
+          depmod -b "${MODROOT}" "${KVER}"
+          ORDER_FILE="${RUNNER_TEMP}/cepheus-modules.load"
+          : > "${ORDER_FILE}"
+          for m in ${ENTRY_MODULES}; do
+            if ! deps="$(modprobe --show-depends -d "${MODROOT}" -S "${KVER}" "${m}" 2>/dev/null)"; then
+              echo "::error title=ModuleDepsFailed::cannot resolve dependency order for ${m}"
+              exit 1
+            fi
+            echo "${deps}" | sed -n 's#.*/\([^/]*\.ko\)$#\1#p' >> "${ORDER_FILE}"
+          done
+          awk 'NF && !seen[$0]++' "${ORDER_FILE}" > "${ORDER_FILE}.uniq"
+          mv "${ORDER_FILE}.uniq" "${ORDER_FILE}"
+          for m in ${ENTRY_MODULES}; do
+            if ! grep -qxF "${m}.ko" "${ORDER_FILE}"; then
+              echo "::error title=MissingEntryModule::${m}.ko not present in resolved load order"
+              cat "${ORDER_FILE}"
+              exit 1
+            fi
+          done
+          mkdir -p dist/ramdisk_modules
+          rm -f dist/ramdisk_modules/*.ko dist/ramdisk_modules/cepheus-modules.load
+          while IFS= read -r ko; do
+            cp "${MODROOT}/lib/modules/${KVER}/${ko}" dist/ramdisk_modules/
+          done < "${ORDER_FILE}"
+          cp "${ORDER_FILE}" dist/ramdisk_modules/cepheus-modules.load
+          echo "boot ramdisk module load order:"
+          cat "${ORDER_FILE}"
+
       - name: Collect artifacts
         run: |
           mkdir -p dist
@@ -350,6 +407,10 @@ jobs:
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
           cp third_party/bakasu/kernelsu.ko "${AK}/ramdisk/lib/modules/"
+          while IFS= read -r ko; do
+            cp "dist/ramdisk_modules/${ko}" "${AK}/ramdisk/lib/modules/"
+          done < dist/ramdisk_modules/cepheus-modules.load
+          cp dist/ramdisk_modules/cepheus-modules.load "${AK}/ramdisk/lib/modules/"
           test -x "${AK}/META-INF/com/google/android/update-binary"
           test -x "${AK}/tools/magiskboot"
           test -x "${AK}/tools/busybox"
@@ -361,6 +422,7 @@ jobs:
           for f in anykernel.sh Image dtb \
                    ramdisk/lib/modules/cepheus_touch.ko \
                    ramdisk/lib/modules/kernelsu.ko \
+                   ramdisk/lib/modules/cepheus-modules.load \
                    META-INF/com/google/android/update-binary \
                    META-INF/com/google/android/updater-script \
                    tools/ak3-core.sh tools/magiskboot tools/busybox \
@@ -370,8 +432,15 @@ jobs:
               exit 1
             fi
           done
+          while IFS= read -r ko; do
+            if ! grep -qxF "ramdisk/lib/modules/${ko}" "${RUNNER_TEMP}/ak3-list.txt"; then
+              echo "::error title=AK3MissingModule::ramdisk/lib/modules/${ko} not in ${ZIP}"
+              exit 1
+            fi
+          done < dist/ramdisk_modules/cepheus-modules.load
           cmp <(unzip -p "${ZIP}" Image) out/arch/arm64/boot/Image
           cmp <(unzip -p "${ZIP}" dtb) out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+          cmp <(unzip -p "${ZIP}" ramdisk/lib/modules/cepheus-modules.load) dist/ramdisk_modules/cepheus-modules.load
           unzip -l "${ZIP}" > dist/anykernel3-contents.txt
           sha256sum "${ZIP}" > dist/SHA256SUMS
           echo "AnyKernel3 zip: ${ZIP} ($(stat -c %s "${ZIP}") bytes)"
@@ -388,8 +457,9 @@ jobs:
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
             echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor_modules/kernelsu.ko\`"
+            echo "- in-tree ramdisk modules: \`$(paste -sd' ' dist/ramdisk_modules/cepheus-modules.load)\` (WiFi/BT, NFC, LEDs; dependency-ordered)"
             echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
-            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` + \`kernelsu.ko\` into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`)"
+            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\`, \`kernelsu.ko\` and the in-tree feature modules into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`)"
             echo "- ccache: \`$(ccache -s 2>/dev/null | grep -m1 -i 'cache hit rate' || echo unavailable)\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
