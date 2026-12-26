@@ -346,72 +346,22 @@ jobs:
         run: |
           set -euo pipefail
           # In-tree drivers enabled as modules by cepheus.config (WiFi/BT,
-          # NFC, LEDs).  Resolve their dependency closure from the depmod
-          # database (modules.dep) and write a dependency-ordered
-          # modules.load fragment which AnyKernel3 injects into the boot
-          # ramdisk together with the .ko files.
+          # NFC, LEDs).  The resolver derives module-to-module dependencies from
+          # the built kernel's Module.symvers (export provider) and each .ko's
+          # undefined symbols (llvm-nm -u), emits a post-order load list, and
+          # copies the closure .ko files into dist/ramdisk_modules.
           ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash"
-          MODROOT="${RUNNER_TEMP}/modroot"
-          rm -rf "${MODROOT}"
-          mkdir -p "${MODROOT}/lib/modules/${KVER}"
-          find out -name '*.ko' -exec cp -t "${MODROOT}/lib/modules/${KVER}/" {} +
-          depmod -b "${MODROOT}" "${KVER}"
-          ORDER_FILE="${RUNNER_TEMP}/cepheus-modules.load"
-          python3 - "${MODROOT}/lib/modules/${KVER}" "${ORDER_FILE}" ${ENTRY_MODULES} <<'PY'
-          import os
-          import sys
-
-          moddir, out_path, entries = sys.argv[1], sys.argv[2], sys.argv[3:]
-          depfile = os.path.join(moddir, "modules.dep")
-          deps = {}
-          with open(depfile, encoding="utf-8") as f:
-              for line in f:
-                  line = line.strip()
-                  if not line or ":" not in line:
-                      continue
-                  mod, rest = line.split(":", 1)
-                  name = os.path.basename(mod.strip())
-                  deps[name] = [os.path.basename(p) for p in rest.split() if p]
-
-          order = []
-          seen = set()
-          visiting = set()
-
-          def add(name):
-              if name in seen:
-                  return
-              if name in visiting:
-                  raise SystemExit("dependency cycle at %s" % name)
-              if name not in deps:
-                  raise SystemExit("module %s missing from modules.dep" % name)
-              visiting.add(name)
-              for dep in deps[name]:
-                  add(dep)
-              visiting.discard(name)
-              seen.add(name)
-              order.append(name)
-
-          for entry in entries:
-              add(entry + ".ko")
-
-          missing = [e + ".ko" for e in entries if (e + ".ko") not in seen]
-          if missing:
-              raise SystemExit("entry modules missing from load order: %s" %
-                               " ".join(missing))
-
-          with open(out_path, "w", encoding="utf-8") as f:
-              for name in order:
-                  f.write(name + "\n")
-          PY
-          echo "modules.dep lines: $(wc -l < "${MODROOT}/lib/modules/${KVER}/modules.dep")"
-          mkdir -p dist/ramdisk_modules
-          rm -f dist/ramdisk_modules/*.ko dist/ramdisk_modules/cepheus-modules.load
-          while IFS= read -r ko; do
-            cp "${MODROOT}/lib/modules/${KVER}/${ko}" dist/ramdisk_modules/
-          done < "${ORDER_FILE}"
-          cp "${ORDER_FILE}" dist/ramdisk_modules/cepheus-modules.load
+          mkdir -p dist
+          if ! python3 scripts/resolve_ramdisk_modules.py \
+              "${GITHUB_WORKSPACE}/out" \
+              "${GITHUB_WORKSPACE}/out/Module.symvers" \
+              "${GITHUB_WORKSPACE}/dist/ramdisk_modules" \
+              ${ENTRY_MODULES}; then
+            echo "::error title=RamdiskModuleResolveFailed::module dependency closure failed, see job log"
+            exit 1
+          fi
           echo "boot ramdisk module load order:"
-          cat "${ORDER_FILE}"
+          cat dist/ramdisk_modules/cepheus-modules.load
 
       - name: Collect artifacts
         run: |
