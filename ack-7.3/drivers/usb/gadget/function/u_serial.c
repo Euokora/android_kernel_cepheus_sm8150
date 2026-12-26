@@ -82,7 +82,12 @@
  */
 #define QUEUE_SIZE		16
 #define WRITE_BUF_SIZE		8192		/* TX only */
-#define GS_CONSOLE_BUF_SIZE	8192
+/* Console replay buffer. g_serial registers its console only after the UDC
+ * binds (~seconds into boot); with CON_PRINTBUFFER it replays all prior
+ * printk. The upstream 8 KiB silently drops early boot logs (e.g. the whole
+ * UFS probe window) before the PC opens the port. 128 KiB retains the full
+ * early window so bring-up can be diagnosed over USB serial. */
+#define GS_CONSOLE_BUF_SIZE	(128 * 1024)
 
 /* Prevents race conditions while accessing gser->ioport */
 static DEFINE_SPINLOCK(serial_port_lock);

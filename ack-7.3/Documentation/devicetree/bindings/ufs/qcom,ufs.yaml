@@ -73,9 +73,11 @@ allOf:
     then:
       properties:
         clocks:
-          minItems: 9
+          minItems: 8
           maxItems: 9
         clock-names:
+          minItems: 8
+          maxItems: 9
           items:
             - const: core_clk
             - const: bus_aggr_clk
@@ -87,7 +89,35 @@ allOf:
             - const: rx_lane1_sync_clk
             - const: ice_core_clk
         reg:
+          minItems: 1
+          maxItems: 2
+        reg-names:
+          items:
+            - const: std
+            - const: ice
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - qcom,sdm845-ufshc
+              - qcom,sm6350-ufshc
+              - qcom,sm8150-ufshc
+      not:
+        required:
+          - qcom,ice
+    then:
+      properties:
+        clocks:
+          minItems: 9
+          maxItems: 9
+        clock-names:
+          minItems: 9
+          maxItems: 9
+        reg:
           minItems: 2
+          maxItems: 2
         reg-names:
           minItems: 2
       required:
