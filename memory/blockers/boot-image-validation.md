@@ -82,3 +82,13 @@
   1. 排查 UFS probe 为何慢（9s）：检查是否有 link startup 重试（DME_LINKSTARTUP 超时重试）、ICC/时钟/GDSC 依赖；可用 `initcall_debug` 但会放大日志（改用 pstore 或提高 g_serial 缓冲）。
   2. Android first-stage mount 依赖 `ro.boot.boot_devices=soc/1d84000.ufshc`（cmdline 已有），ueventd 需为 UFS 分区生成 by-name；确认 ramdisk 的 fstab 与 ueventd.rc 是否在（ROM ramdisk 保留，应存在）。
   3. 可考虑延长 init 分区等待（临时 `ro.init.fstab` 或 init 的 `timeout`），但根因是 UFS 慢，优先修 UFS。
+
+## 诊断修正（2026-12-20 17:xx，离线复核串口日志，未改代码）
+
+- **旧根因判断证据不足**：此前认定「UFS link startup 重试导致探测慢约 9s，by-name 在 init 10s 超时前未就绪」。离线逐行复核 `serial-live-20261220-164533.log` 发现：
+  - 9.616s 那条 `sd 0:0:0:0: [sda] Synchronizing SCSI cache` 出现在 `InitFatalReboot` 之后、紧邻 `reboot: Restarting system`，是**重启流程**的日志，不是首次 probe 完成时间。
+  - 第二次启动（更完整）中 `sd 0:0:0:3: [sdd] Attached SCSI disk` 在 **6.877s**，`Run /init` 在 6.889s，分区已先于 init 就绪。
+  - `realpath failed: /dev/block/by-name/system` 在 7.02s，距 init 启动仅 **0.14s**，并非「等 10s 超时」。
+- **真正卡点**：0.129s → 6.838s 之间有 `[missed 44313 bytes]`，6.7 秒内 8KB g_serial 控制台缓冲溢出，UFS/ICE/regulator/clock 的关键初始化日志全部丢失。by-name 符号链接的建立依赖这段初始化；根因无法从现有日志静态确定。
+- **静态已排除**：DM/动态分区配置齐全（`CONFIG_BLK_DEV_DM=y`、`DM_CRYPT`、`DM_USER`、`DM_VERITY`），GPT 解析正常（`CONFIG_EFI_PARTITION=y`，sdd1–sdd5 已生成），ramdisk 的 `fstab.qcom` 与 `by-name` 逻辑完整（首项 `/dev/block/by-name/metadata`，super 由 `androidboot.super_partition=system` 指定）。cmdline `androidboot.boot_devices=soc/1d84000.ufshc` 正确。
+- **下一步依赖**：根因定位必须先拿到完整日志。commit `243905415` 已把 g_serial 缓冲从 8KB 提到 128KiB，正是为此；下次真机启动应能覆盖这段 6.7s。按规则 7（失败即停、不盲改），本阶段不在根因未明时改 UFS/ICE 逻辑。
