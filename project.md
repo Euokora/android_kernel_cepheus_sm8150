@@ -26,6 +26,7 @@
   - Bluetooth：`&uart13` `qcom,wcn3998-bt`（hci_qca），`CONFIG_BT_HCIUART_QCA=y`、`CONFIG_BT_HCIUART=m`。
   - 模块注入：workflow 用 `depmod`/`modprobe --show-depends` 解析依赖闭包并生成 `dist/ramdisk_modules/cepheus-modules.load`，AnyKernel3 把闭包 `.ko` 放入 ramdisk `/lib/modules/`，由 `anykernel.sh` 按依赖顺序追加到 `modules.load`。
   - 运行时阻塞：WiFi/BT/remoteproc 等固件在 first-stage init（`/vendor` 挂载前）不可用；WiFi/NFC/BT 的 Android HAL 兼容性待 ROM 移植阶段解决，见 `memory/blockers/ack73-feature-runtime-firmware.md`。
+  - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（69 个未导出符号，KernelSU LKM 设计使然，见 `memory/discoveries/bakasu-lkm-loader.md`）。已按用户决定：模块符号门禁改用 `out/Module.symvers` 对照（`scripts/check_module_symbols.sh`），BakaSU 用 `KBUILD_MODPOST_WARN=1` 产出 `kernelsu.ko` 但暂不注入 ramdisk/`modules.load`；待下一次 CI 验证完整打包链路并产出批次 1 卡刷包（暂不含 root）。
 
 - `ack-7.3/` 内保留的板级必要改动（洁净基线之外的唯一例外）：
   - `arch/arm64/boot/dts/qcom/sm8150.dtsi`：standalone ICE 节点、UFS `power-domains = <&gcc UFS_PHY_GDSC>`、`qcom,ice`、`ice crypto@1d90000`（`refgen` 与 DSI `refgen-supply` 7.3 上游已有）；

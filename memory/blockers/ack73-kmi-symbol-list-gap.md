@@ -37,3 +37,10 @@
 
 - 用户决定：7.3 KMI 静态门禁问题暂放一边，先推进硬件驱动移植（批次 1：按键/LED/NFC/WiFi/BT 树内驱动启用）。
 - 该 blocker 仍待解决：CI 的 `Check vendor modules only use KMI symbols` 步骤仍按不完整列表校验 `cepheus_dummy/cepheus_touch`；待用户确认改为对 `out/Module.symvers` 校验后再修。BakaSU LKM 不参与该 KMI 步骤，当前只影响触控模块的静态检查。
+
+## 处置（2026-12-27，用户确认）
+
+- vendor 模块符号门禁已改为对照本次构建的 `out/Module.symvers`（`scripts/check_module_symbols.sh`），
+  未在 7.3 KMI 列表中的已导出符号仅 note 报告；`gki/aarch64/symbols` 未修改。
+- BakaSU LKM 因未解析符号（非导出）无法用普通 `modules.load` 加载，暂不注入 ramdisk，见
+  `memory/discoveries/bakasu-lkm-loader.md` 与 `memory/decisions/2026-12-27-ci-unblock-module-symbol-gate-bakasu-deferred.md`。

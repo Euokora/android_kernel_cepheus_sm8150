@@ -28,3 +28,11 @@
 
 - 设备当前为原厂 4.14 ROM（CP2A.260605.016 / 4.14.357-XTurbo-v3.0），adb root 可用。
 - 刷前备份：`E:/Cepheus/artifacts/backup-20261226/boot-backup-cepheus-20261226.img`（128MiB）、`dtbo-backup-cepheus-20261226.img`（32MiB），SHA-256 与 12-20 备份一致。
+
+## 补充（2026-12-27）
+
+- CI run `51978980141` 暴露：BakaSU LKM 在 7.3 下编译/链接通过但 modpost 报 69 个未导出符号；
+  这些符号在 7.3 ACK 源码中无 EXPORT_SYMBOL，属 KernelSU LKM 设计（设备侧由 ksuinit/lkmloader
+  依据 /proc/kallsyms 改写 .ko 符号后再加载）。因此 `modules.load` 直接 insmod 方案不可行，
+  `kernelsu.ko` 现仅作为 artifact 产出，不注入 ramdisk；LKM loader 集成另立任务。
+  详见 `memory/discoveries/bakasu-lkm-loader.md`。

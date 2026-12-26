@@ -71,10 +71,11 @@
    - 任一入口模块解析失败或缺失即 CI 失败。
 3. AnyKernel3 打包：把 `dist/ramdisk_modules/*` 放入 zip 的 `ramdisk/lib/modules/`；打包步骤校验每个 `.ko` 与 `cepheus-modules.load` 都在 zip 内且内容一致。
 4. `anykernel.sh`：刷机时把 `cepheus-modules.load` 中的模块名按顺序追加到 ramdisk `/lib/modules/modules.load`（去重），由 first-stage init 按依赖顺序 insmod。
-5. 密钥/touch/kernelsu 的既有注入逻辑不变。
+5. 既有 `cepheus_touch.ko` 注入逻辑不变。BakaSU `kernelsu.ko` 当前**不注入** ramdisk：它保留未导出符号，需 KernelSU LKM loader（`ksuinit`/`lkmloader`）在加载前改写符号；CI 仅以 `KBUILD_MODPOST_WARN=1` 产出并随 artifact 提供（见 `memory/discoveries/bakasu-lkm-loader.md`）。
 
 ## 7. 验证状态
 
 - 本地：DTS 括号/标签引用检查通过；`anykernel.sh`、`scripts/verify_kernel_tree.sh` `sh -n` 通过；workflow YAML 解析与所有 `run` 块 `bash -n` 通过；`verify_kernel_tree.sh` PASS（洁净基线检查通过）。
-- CI：待提交推送后验证（`dtbs_check`、配置断言、模块构建与闭包解析、AnyKernel3 内容校验）。
+- CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、release/UTS/banner、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（未导出符号），导致后续打包步骤未执行。已按用户决定调整：模块符号门禁改对照 `out/Module.symvers`，BakaSU 加 `KBUILD_MODPOST_WARN=1` 且不注入 ramdisk。
+- 待下一次 CI 验证：模块符号检查、内建模块依赖闭包暂存、AnyKernel3 打包内容、artifact 产出。
 - 真机：未刷机；待用户安排。
