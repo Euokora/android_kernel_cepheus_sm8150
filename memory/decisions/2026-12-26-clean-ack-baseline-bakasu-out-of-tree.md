@@ -31,4 +31,5 @@
 - `scripts/verify_kernel_tree.sh` PASS（含洁净基线项）；
 - workflow YAML 解析通过；
 - CI run `51962330998`（旧树内 BakaSU 提交）在面板驱动编译失败：`drm_panel_init` undeclared → 已按 7.3 API 修复；
-- CI run `51967060299`（提交 `72441916c`，洁净基线生效）：Image/modules/DTB 构建成功，configure 阶段洁净基线断言通过；在 `Check kernel.release matches expected` 失败（7.3 迁移漏迁 `scripts/setlocalversion` 钩子）→ 已补回，本地验证 `setlocalversion ack-7.3` 输出 `7.3.6-Euokora-72441916c50c`；下一次 CI 验证后续 dtbs_check / 外部模块 / KMI 步骤。
+- CI run `51967060299`（提交 `72441916c`，洁净基线生效）：Image/modules/DTB 构建成功，configure 阶段洁净基线断言通过；在 `Check kernel.release matches expected` 失败（7.3 迁移漏迁 `scripts/setlocalversion` 钩子）→ 已补回，本地验证 `setlocalversion ack-7.3` 输出 `7.3.6-Euokora-72441916c50c`。
+- CI run `51970942675`（提交 `e508e587b`）：release/UTS/banner、dtbs_check、vendor modules（cepheus_dummy + cepheus_touch）全部通过；BakaSU 外部模块全部对象在 7.3 下编译通过，链接失败 `cannot open ./preinit/blob.o`——根因是 `third_party/bakasu/preinit/blob.S`（及 `.clangd.example`、`.vscode` 辅助文件）从未被 git 跟踪（旧 6.18 import 也遗漏），已补入；待下一次 CI 验证链接/modpost/KMI。
