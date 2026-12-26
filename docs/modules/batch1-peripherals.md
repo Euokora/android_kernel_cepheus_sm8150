@@ -77,5 +77,6 @@
 
 - 本地：DTS 括号/标签引用检查通过；`anykernel.sh`、`scripts/verify_kernel_tree.sh` `sh -n` 通过；workflow YAML 解析与所有 `run` 块 `bash -n` 通过；`verify_kernel_tree.sh` PASS（洁净基线检查通过）。
 - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、release/UTS/banner、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（未导出符号），导致后续打包步骤未执行。已按用户决定调整：模块符号门禁改对照 `out/Module.symvers`，BakaSU 加 `KBUILD_MODPOST_WARN=1` 且不注入 ramdisk。
-- 待下一次 CI 验证：模块符号检查、内建模块依赖闭包暂存、AnyKernel3 打包内容、artifact 产出。
+- CI run `51992706391`（提交 `9d8aca927`）**全部通过**：BakaSU、模块符号检查（out/Module.symvers）、`scripts/resolve_ramdisk_modules.py` 依赖闭包暂存、AnyKernel3 打包校验与 artifact 上传。产物：`kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB）。
+- 卡刷包内已确认包含 `cepheus_touch.ko`、`cepheus-modules.load` 与闭包内建模块（WiFi/BT/NFC/LED），不含 BakaSU `kernelsu.ko`（仅作为 `dist/vendor_modules/kernelsu.ko` artifact）。
 - 真机：未刷机；待用户安排。
