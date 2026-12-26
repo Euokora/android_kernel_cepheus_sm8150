@@ -12,11 +12,12 @@ plus the freshly built `Image`, DTB and `cepheus_touch.ko`.
 - `anykernel.sh` is adapted from the upstream template for Xiaomi Mi 9
   (cepheus): A-only raw `boot` partition, legacy boot image header v2,
   no `init_boot`/`vendor_boot`; it overlays the GKI vendor module
-  `cepheus_touch.ko` into the boot ramdisk `/lib/modules` and appends it to
-  `modules.load`, then replaces the kernel and DTB in the existing boot image
-  in place (preserving the ROM ramdisk and boot command line).  It also
-  appends `console=ttyGS0` via `patch_cmdline` so the built-in USB serial
-  gadget (`g_serial`, CDC ACM) exposes kernel logs on the PC (`/dev/ttyACM*`).
+  `cepheus_touch.ko` and the BakaSU LKM module `kernelsu.ko` into the boot
+  ramdisk `/lib/modules`, appends both to `modules.load`, then replaces the
+  kernel and DTB in the existing boot image in place (preserving the ROM
+  ramdisk and boot command line).  It also appends `console=ttyGS0` via
+  `patch_cmdline` so the built-in USB serial gadget (`g_serial`, CDC ACM)
+  exposes kernel logs on the PC (`/dev/ttyACM*`).
 - Optional upstream tools not used on this legacy boot-only target
   (`fec`, `httools_static`, `lptools_static`, `magiskpolicy`,
   `snapshotupdater_static`) are intentionally not bundled.

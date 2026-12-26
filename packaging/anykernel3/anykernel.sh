@@ -7,7 +7,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Cepheus ACK 6.18 GKI (Euokora) with BakaSU
+kernel.string=Cepheus ACK 7.3 LTS GKI (Euokora) with BakaSU (LKM)
 do.devicecheck=1
 do.modules=0
 do.systemless=0
@@ -59,6 +59,20 @@ if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
   fi;
   grep -q '^cepheus_touch\.ko$' "$RAMDISK/lib/modules/modules.load" || \
     echo 'cepheus_touch.ko' >> "$RAMDISK/lib/modules/modules.load";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
+fi;
+
+# Register the BakaSU LKM module (CONFIG_KSU=m) for first-stage init loading
+# from the boot ramdisk (/lib/modules/modules.load).  BakaSU is no longer
+# built into Image; the module is packaged by the workflow into the ramdisk.
+if [ -f "$RAMDISK/lib/modules/kernelsu.ko" ]; then
+  set_perm 0 0 755 "$RAMDISK/lib/modules";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/kernelsu.ko";
+  if [ ! -f "$RAMDISK/lib/modules/modules.load" ]; then
+    : > "$RAMDISK/lib/modules/modules.load";
+  fi;
+  grep -q '^kernelsu\.ko$' "$RAMDISK/lib/modules/modules.load" || \
+    echo 'kernelsu.ko' >> "$RAMDISK/lib/modules/modules.load";
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 

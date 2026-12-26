@@ -1,8 +1,8 @@
 #!/bin/sh
-# Verify the integrity of the ack-6.18/ kernel working tree.
+# Verify the integrity of the ack-7.3/ kernel working tree.
 #
-# This is the phase-0 gate required by project.md (rule 11): it only checks
-# that the shallow-cloned ACK 6.18 tree is present and intact. It must never
+# This is the baseline-migration gate required by project.md (rule 11): it only checks
+# that the ACK 7.3 LTS tree is present and intact. It must never
 # modify anything and must never try to fetch or repair the tree itself.
 #
 # Usage: scripts/verify_kernel_tree.sh
@@ -12,7 +12,7 @@ set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
-KDIR="$PROJECT_ROOT/ack-6.18"
+KDIR="$PROJECT_ROOT/ack-7.3"
 
 FAIL=0
 
@@ -26,13 +26,13 @@ fail() {
 }
 
 if [ ! -d "$KDIR" ]; then
-	fail "ack-6.18/ directory missing: $KDIR"
+	fail "ack-7.3/ directory missing: $KDIR"
 	exit 1
 fi
 
 echo "== kernel tree: $KDIR"
 
-# 1. Top-level directories of a Linux 6.18 tree must all exist.
+# 1. Top-level directories of a Linux 7.3 tree must all exist.
 TOP_DIRS="arch block certs crypto Documentation drivers fs include init io_uring ipc kernel lib mm net rust samples scripts security sound tools usr virt"
 MISSING_DIRS=""
 for d in $TOP_DIRS; do
@@ -59,15 +59,15 @@ else
 	fail "missing top-level files:$MISSING_FILES"
 fi
 
-# 3. Kernel version must be 6.18.x.
+# 3. Kernel version must be 7.3.x.
 if [ -f "$KDIR/Makefile" ]; then
 	KVER=$(sed -n 's/^VERSION = //p' "$KDIR/Makefile" | head -n 1)
 	KPATCH=$(sed -n 's/^PATCHLEVEL = //p' "$KDIR/Makefile" | head -n 1)
 	KSUB=$(sed -n 's/^SUBLEVEL = //p' "$KDIR/Makefile" | head -n 1)
-	if [ "$KVER" = "6" ] && [ "$KPATCH" = "18" ]; then
+	if [ "$KVER" = "7" ] && [ "$KPATCH" = "3" ]; then
 		pass "kernel Makefile version is ${KVER}.${KPATCH}.${KSUB:-0}"
 	else
-		fail "kernel Makefile version is ${KVER:-?}.${KPATCH:-?}.${KSUB:-?}, expected 6.18.x"
+		fail "kernel Makefile version is ${KVER:-?}.${KPATCH:-?}.${KSUB:-?}, expected 7.3.x"
 	fi
 else
 	fail "cannot read kernel Makefile version"
@@ -99,24 +99,24 @@ else
 	fail "missing key SM8150 sources:$MISSING_KEY"
 fi
 
-# 6. Baseline tracking: ack-6.18 is either its own shallow git clone, or it is
+# 6. Baseline tracking: ack-7.3 is either its own git clone, or it is
 #    tracked by the project root repository (single-repo layout, chosen
 #    2026-12-19). The baseline commit hash is recorded in
 #    memory/discoveries/kernel-baseline.md in both cases.
 if [ -d "$KDIR/.git" ]; then
-	pass "ack-6.18/.git present"
+	pass "ack-7.3/.git present"
 	if git -C "$KDIR" rev-parse --git-dir >/dev/null 2>&1; then
 		HEAD_SHA=$(git -C "$KDIR" rev-parse HEAD 2>/dev/null || echo "unknown")
 		SHALLOW=$(git -C "$KDIR" rev-parse --is-shallow-repository 2>/dev/null || echo "unknown")
 		echo "       HEAD=$HEAD_SHA shallow=$SHALLOW"
 	else
-		fail "ack-6.18/.git is not a readable git repository"
+		fail "ack-7.3/.git is not a readable git repository"
 	fi
-elif git -C "$PROJECT_ROOT" ls-files --error-unmatch ack-6.18/Makefile >/dev/null 2>&1; then
+elif git -C "$PROJECT_ROOT" ls-files --error-unmatch ack-7.3/Makefile >/dev/null 2>&1; then
 	ROOT_SHA=$(git -C "$PROJECT_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo "uncommitted")
-	pass "ack-6.18 tracked by the project root repository (HEAD=$ROOT_SHA)"
+	pass "ack-7.3 tracked by the project root repository (HEAD=$ROOT_SHA)"
 else
-	fail "ack-6.18 neither has its own .git nor is tracked by the project root repository"
+	fail "ack-7.3 neither has its own .git nor is tracked by the project root repository"
 fi
 
 if [ "$FAIL" -eq 0 ]; then

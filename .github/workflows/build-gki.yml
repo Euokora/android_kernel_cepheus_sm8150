@@ -1,12 +1,12 @@
 name: build-gki
 
-# Builds the cepheus ACK 6.18 GKI kernel (Image + modules) on GitHub-hosted
+# Builds the cepheus ACK 7.3 LTS GKI kernel (Image + modules) on GitHub-hosted
 # runners. This workflow only uses sources committed in this repository; it
 # never clones/fetches kernel sources or applies patches at build time. The
 # only download is the AOSP prebuilt clang toolchain.
 #
 # Layout: single repository (project root == GitHub repo root) with the ACK
-# source tree under ack-6.18/. See memory/decisions/2026-12-19-github-layout-option-b.md.
+# source tree under ack-7.3/. See memory/decisions/2026-12-26-ack73-baseline-and-bakasu-lkm.md.
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 env:
-  KERNEL_DIR: ack-6.18
+  KERNEL_DIR: ack-7.3
   CLANG_VERSION: clang-r639965
   CLANG_BASE_URL: https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
 
@@ -133,9 +133,14 @@ jobs:
             "${GITHUB_WORKSPACE}/out/.config" \
             "${GITHUB_WORKSPACE}/device/xiaomi/cepheus/cepheus.config"
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 olddefconfig
-          grep -qxF 'CONFIG_KSU=y' out/.config
+          # BakaSU is an LKM module now (CONFIG_KSU=m, never built into Image)
+          grep -qxF 'CONFIG_KSU=m' out/.config
           grep -qxF 'CONFIG_KSU_TRACEPOINT_HOOK=y' out/.config
           grep -qxF '# CONFIG_KSU_SUSFS is not set' out/.config
+          if grep -qxF 'CONFIG_KSU=y' out/.config; then
+            echo "::error title=BadConfig::CONFIG_KSU=y is forbidden; BakaSU must be LKM (CONFIG_KSU=m)"
+            exit 1
+          fi
           for sym in PINCTRL PINCTRL_MSM PINCTRL_SM8150 COMMON_CLK_QCOM QCOM_CLK_RPMH \
                      SM_GCC_8150 QCOM_RPMH QCOM_COMMAND_DB QCOM_SMEM HWSPINLOCK_QCOM \
                      QCOM_RPMHPD QCOM_PDC ARM_SMMU \
@@ -296,6 +301,10 @@ jobs:
           mkdir -p dist/vendor_modules
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
           cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
+          # BakaSU LKM module (CONFIG_KSU=m); injected into the boot ramdisk by
+          # AnyKernel3 and loaded via /lib/modules/modules.load.
+          test -s out/drivers/kernelsu/kernelsu.ko
+          cp out/drivers/kernelsu/kernelsu.ko dist/vendor_modules/
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
           ls -lh dist dist/vendor_modules
 
@@ -313,6 +322,7 @@ jobs:
           cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
+          cp out/drivers/kernelsu/kernelsu.ko "${AK}/ramdisk/lib/modules/"
           test -x "${AK}/META-INF/com/google/android/update-binary"
           test -x "${AK}/tools/magiskboot"
           test -x "${AK}/tools/busybox"
@@ -323,6 +333,7 @@ jobs:
           unzip -Z1 "${ZIP}" > "${RUNNER_TEMP}/ak3-list.txt"
           for f in anykernel.sh Image dtb \
                    ramdisk/lib/modules/cepheus_touch.ko \
+                   ramdisk/lib/modules/kernelsu.ko \
                    META-INF/com/google/android/update-binary \
                    META-INF/com/google/android/updater-script \
                    tools/ak3-core.sh tools/magiskboot tools/busybox \
@@ -346,12 +357,12 @@ jobs:
             echo ""
             echo "- kernel release: \`${KVER}\`"
             echo "- kernel.release: \`$(cat out/include/config/kernel.release)\`"
-            echo "- BakaSU: \`CONFIG_KSU=y\`, hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`"
+            echo "- BakaSU: LKM module \`kernelsu.ko\` (CONFIG_KSU=m), hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`, injected into boot ramdisk \`/lib/modules\`"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
-            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
+            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor_modules/kernelsu.ko\`"
             echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
-            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` into boot ramdisk \`/lib/modules\`)"
+            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` + \`kernelsu.ko\` into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`)"
             echo "- ccache: \`$(ccache -s 2>/dev/null | grep -m1 -i 'cache hit rate' || echo unavailable)\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 
