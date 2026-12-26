@@ -3,7 +3,8 @@
 This directory is the minimal AnyKernel3 runtime committed to this repository so
 that `.github/workflows/build-gki.yml` can package a flashable zip without
 network access: the workflow only assembles files already in the repository
-plus the freshly built `Image`, DTB and `cepheus_touch.ko`.
+plus the freshly built `Image`, DTB, `cepheus_touch.ko` and the out-of-tree
+BakaSU LKM `kernelsu.ko` (built from `third_party/bakasu`).
 
 - Upstream: <https://github.com/osm0sis/AnyKernel3>
 - Pinned commit: `41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1`

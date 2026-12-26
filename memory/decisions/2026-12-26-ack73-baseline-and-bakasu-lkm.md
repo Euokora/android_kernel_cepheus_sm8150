@@ -4,6 +4,8 @@
 - 状态：用户拍板，执行中
 - 关联：`project.md`、`memory/discoveries/kernel-baseline.md`、`packaging/anykernel3/anykernel.sh`
 
+> 更新（2026-12-26 晚）：用户要求 `ack-7.3/` 保持干净 ACK 基线，BakaSU 不得 vendored 进内核树。第 3 条改为树外 LKM：源码位于 `third_party/bakasu/`，`ack-7.3/drivers/kernelsu/` 与 `drivers/Kconfig`/`Makefile` 接入已移除，内核 `.config` 不含 `CONFIG_KSU*`。详见 `memory/decisions/2026-12-26-clean-ack-baseline-bakasu-out-of-tree.md`。
+
 ## 决定
 
 1. 移除 `ack-6.18/`（android17-6.18，6.18.39 基线退役），拉取 ACK 7.3 LTS 作为 `ack-7.3/`：

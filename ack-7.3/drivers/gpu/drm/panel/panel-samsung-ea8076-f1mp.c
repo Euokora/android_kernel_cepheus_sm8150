@@ -286,9 +286,11 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 	struct samsung_ea8076_f1mp *ctx;
 	int ret;
 
-	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
-	if (!ctx)
-		return -ENOMEM;
+	ctx = devm_drm_panel_alloc(dev, struct samsung_ea8076_f1mp, panel,
+				   &samsung_ea8076_f1mp_panel_funcs,
+				   DRM_MODE_CONNECTOR_DSI);
+	if (IS_ERR(ctx))
+		return PTR_ERR(ctx);
 
 	ctx->supplies[0].supply = "vddio";
 	ctx->supplies[1].supply = "vcie";
@@ -311,9 +313,6 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO_BURST |
 			  MIPI_DSI_CLOCK_NON_CONTINUOUS | MIPI_DSI_MODE_LPM;
 
-	drm_panel_init(&ctx->panel, dev, &samsung_ea8076_f1mp_panel_funcs,
-		       DRM_MODE_CONNECTOR_DSI);
-
 	ctx->panel.prepare_prev_first = true;
 
 	ctx->panel.backlight = samsung_ea8076_f1mp_create_backlight(dsi);
@@ -323,7 +322,7 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 
 	drm_panel_add(&ctx->panel);
 
-	ret = mipi_dsi_attach(dsi);
+	ret = devm_mipi_dsi_attach(dev, dsi);
 	if (ret < 0) {
 		drm_panel_remove(&ctx->panel);
 		return dev_err_probe(dev, ret, "Failed to attach to DSI host\n");
@@ -335,11 +334,6 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 static void samsung_ea8076_f1mp_remove(struct mipi_dsi_device *dsi)
 {
 	struct samsung_ea8076_f1mp *ctx = mipi_dsi_get_drvdata(dsi);
-	int ret;
-
-	ret = mipi_dsi_detach(dsi);
-	if (ret < 0)
-		dev_err(&dsi->dev, "Failed to detach from DSI host: %d\n", ret);
 
 	drm_panel_remove(&ctx->panel);
 }

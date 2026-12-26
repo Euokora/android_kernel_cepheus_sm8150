@@ -65,12 +65,13 @@ ifdef KBUILD_EXTMOD
 include $(KSU_SRC)/tools/ddk_compatible.mk
 endif
 
-# Inline integration into the kernel tree (cepheus ACK 6.18 port).
+# Out-of-tree LKM build against the clean ACK 7.3 LTS tree (cepheus port).
+# BakaSU lives outside ack-7.3/ and is built only as an external module
+# (make -C ack-7.3 O=out M=third_party/bakasu CONFIG_KSU=m ... modules).
 # Upstream BakaSU expects to be built as a git submodule/symlink and queries
-# git for its version string. Here kernel/ is vendored at drivers/kernelsu/
-# and the kernel tree is shipped without any external git metadata at build
-# time, so the git queries are replaced with pinned values of the vendored
-# upstream snapshot:
+# git for its version string. Here the upstream kernel/ snapshot is vendored
+# at third_party/bakasu/ without any git metadata, so the git queries are
+# replaced with pinned values of the vendored snapshot:
 #   repository:   https://github.com/Baka-SU/BakaSU
 #   commit:       07ca95c7633ef9eacdad4690c25487610b5720ef (main, 2026-12-19)
 #   commit count: 4637 (git rev-list --count HEAD)

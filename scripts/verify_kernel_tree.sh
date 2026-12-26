@@ -119,6 +119,18 @@ else
 	fail "ack-7.3 neither has its own .git nor is tracked by the project root repository"
 fi
 
+# 7. Clean ACK baseline: BakaSU is an out-of-tree LKM under third_party/bakasu,
+#    never vendored into the ACK tree or wired into its Kconfig/Makefile.
+if [ -e "$KDIR/drivers/kernelsu" ]; then
+	fail "ack-7.3/drivers/kernelsu exists; BakaSU must stay out-of-tree"
+elif grep -qs "kernelsu" "$KDIR/drivers/Kconfig" "$KDIR/drivers/Makefile"; then
+	fail "ack-7.3 drivers Kconfig/Makefile still reference kernelsu"
+elif [ ! -f "$PROJECT_ROOT/third_party/bakasu/Kbuild" ]; then
+	fail "third_party/bakasu/Kbuild missing (out-of-tree BakaSU source)"
+else
+	pass "ACK tree clean: BakaSU out-of-tree at third_party/bakasu"
+fi
+
 if [ "$FAIL" -eq 0 ]; then
 	echo "== RESULT: PASS"
 else

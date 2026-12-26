@@ -133,12 +133,16 @@ jobs:
             "${GITHUB_WORKSPACE}/out/.config" \
             "${GITHUB_WORKSPACE}/device/xiaomi/cepheus/cepheus.config"
           make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 olddefconfig
-          # BakaSU is an LKM module now (CONFIG_KSU=m, never built into Image)
-          grep -qxF 'CONFIG_KSU=m' out/.config
-          grep -qxF 'CONFIG_KSU_TRACEPOINT_HOOK=y' out/.config
-          grep -qxF '# CONFIG_KSU_SUSFS is not set' out/.config
-          if grep -qxF 'CONFIG_KSU=y' out/.config; then
-            echo "::error title=BadConfig::CONFIG_KSU=y is forbidden; BakaSU must be LKM (CONFIG_KSU=m)"
+          # ACK tree is a clean baseline: BakaSU is an out-of-tree LKM
+          # (third_party/bakasu), never a kernel source subtree or config.
+          if [ -e "${KERNEL_DIR}/drivers/kernelsu" ] || \
+             grep -rq "kernelsu" "${KERNEL_DIR}/drivers/Kconfig" "${KERNEL_DIR}/drivers/Makefile"; then
+            echo "::error title=KernelNotClean::BakaSU sources/hooks must stay out of ${KERNEL_DIR}"
+            exit 1
+          fi
+          if grep -q '^CONFIG_KSU' out/.config; then
+            echo "::error title=BadConfig::CONFIG_KSU must not exist in kernel config; BakaSU is an out-of-tree LKM"
+            grep '^CONFIG_KSU' out/.config || true
             exit 1
           fi
           for sym in PINCTRL PINCTRL_MSM PINCTRL_SM8150 COMMON_CLK_QCOM QCOM_CLK_RPMH \
@@ -257,6 +261,27 @@ jobs:
             test -s "vendor_modules/${mod}/${mod}.ko"
           done
 
+      - name: Build BakaSU LKM (out-of-tree)
+        run: |
+          set -euo pipefail
+          # BakaSU is built as an external module against the built kernel
+          # (third_party/bakasu/Kbuild), never as part of the Image.  Kconfig
+          # symbols do not exist for it; the CONFIG_KSU* values are make
+          # variables consumed by Kbuild and tools/ddk_compatible.mk only.
+          log="${RUNNER_TEMP}/bakasu-build.log"
+          if ! make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
+              M="${GITHUB_WORKSPACE}/third_party/bakasu" \
+              CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y \
+              CONFIG_KSU_MULTI_MANAGER_SUPPORT=y \
+              modules > "${log}" 2>&1; then
+            tail="$(tail -n 25 "${log}" | tr '\n' '|' | cut -c1-2200 | sed 's/%/%25/g; s/\r//g')"
+            echo "::error title=BakaSULkmBuildFailed::${tail}"
+            cat "${log}"
+            exit 1
+          fi
+          test -s third_party/bakasu/kernelsu.ko
+          echo "BakaSU LKM built out-of-tree: third_party/bakasu/kernelsu.ko"
+
       - name: Check vendor modules only use KMI symbols
         run: |
           set -euo pipefail
@@ -281,10 +306,12 @@ jobs:
           path: out/build-diag.txt
           if-no-files-found: ignore
 
-      - name: Verify KMI symbol lists untouched
+      - name: Verify KMI symbol lists untouched and ACK tree clean
         run: |
           test -z "$(git status --porcelain -- "${KERNEL_DIR}/gki/aarch64/symbols")"
-          echo "gki/aarch64/symbols unchanged"
+          test ! -e "${KERNEL_DIR}/drivers/kernelsu"
+          ! grep -rq "kernelsu" "${KERNEL_DIR}/drivers/Kconfig" "${KERNEL_DIR}/drivers/Makefile"
+          echo "gki/aarch64/symbols unchanged; ${KERNEL_DIR} has no BakaSU sources or hooks"
 
       - name: Collect artifacts
         run: |
@@ -301,10 +328,10 @@ jobs:
           mkdir -p dist/vendor_modules
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
           cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
-          # BakaSU LKM module (CONFIG_KSU=m); injected into the boot ramdisk by
-          # AnyKernel3 and loaded via /lib/modules/modules.load.
-          test -s out/drivers/kernelsu/kernelsu.ko
-          cp out/drivers/kernelsu/kernelsu.ko dist/vendor_modules/
+          # BakaSU LKM built out-of-tree from third_party/bakasu; injected
+          # into the boot ramdisk by AnyKernel3 and loaded via modules.load.
+          test -s third_party/bakasu/kernelsu.ko
+          cp third_party/bakasu/kernelsu.ko dist/vendor_modules/
           cp "${RUNNER_TEMP}/build.log" "dist/build-${KVER}.log"
           ls -lh dist dist/vendor_modules
 
@@ -322,7 +349,7 @@ jobs:
           cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
-          cp out/drivers/kernelsu/kernelsu.ko "${AK}/ramdisk/lib/modules/"
+          cp third_party/bakasu/kernelsu.ko "${AK}/ramdisk/lib/modules/"
           test -x "${AK}/META-INF/com/google/android/update-binary"
           test -x "${AK}/tools/magiskboot"
           test -x "${AK}/tools/busybox"
@@ -357,7 +384,7 @@ jobs:
             echo ""
             echo "- kernel release: \`${KVER}\`"
             echo "- kernel.release: \`$(cat out/include/config/kernel.release)\`"
-            echo "- BakaSU: LKM module \`kernelsu.ko\` (CONFIG_KSU=m), hook: \`$(grep -m1 '^CONFIG_KSU_TRACEPOINT_HOOK=' out/.config)\`, injected into boot ramdisk \`/lib/modules\`"
+            echo "- BakaSU: out-of-tree LKM \`third_party/bakasu/kernelsu.ko\` (not in kernel tree, no CONFIG_KSU in .config), injected into boot ramdisk \`/lib/modules\`"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
             echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor_modules/kernelsu.ko\`"

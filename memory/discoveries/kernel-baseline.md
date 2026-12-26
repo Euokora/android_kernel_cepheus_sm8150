@@ -1,7 +1,7 @@
 # 发现：ACK 7.3 LTS 内核基线（ack-7.3/）
 
 - 日期：2026-12-26
-- 状态：已拉取并导入根仓库（待运行 `scripts/verify_kernel_tree.sh` 确认）
+- 状态：已导入根仓库并通过 `scripts/verify_kernel_tree.sh`（含 2026-12-26 新增的洁净基线检查）
 - 取代：ACK 6.18.39 基线（`ack-6.18/`，分支 `android17-6.18`，commit `af886cd3b23be3b19c732d788e40124fb196c29d`，2026-12-26 移除；历史记录见 git 历史与本文件旧版/`docs/changelog/`）
 
 ## 基线信息
@@ -46,4 +46,8 @@ git -c core.longpaths=true -c core.autocrlf=false clone --progress --depth 1 --s
 3. bindings：`arm/qcom.yaml`（xiaomi,cepheus）、`crypto/qcom,inline-crypto-engine.yaml`（sm8150）、`ufs/qcom,ufs.yaml`、新增 `display/panel/samsung,ea8076-f1mp.yaml`、新增 `input/touchscreen/st,fts.yaml`。
 4. `drivers/gpu/drm/panel/panel-samsung-ea8076-f1mp.c`（新增）+ panel Kconfig/Makefile。
 5. `drivers/usb/gadget/function/u_serial.c`：`GS_CONSOLE_BUF_SIZE` 128KiB。
-6. BakaSU 源码迁入 `ack-7.3/drivers/kernelsu/` + `drivers/Kconfig` / `drivers/Makefile` 接入（LKM：`CONFIG_KSU=m`）。
+6. BakaSU（2026-12-26 晚修正）：不进入内核树；上游 `kernel/` 快照放在 `third_party/bakasu/`，作为外部模块构建 `kernelsu.ko`（`M=third_party/bakasu CONFIG_KSU=m ...`）；`ack-7.3/drivers/Kconfig`/`Makefile` 已还原为导入基线，`drivers/kernelsu/` 已删除（见 `memory/decisions/2026-12-26-clean-ack-baseline-bakasu-out-of-tree.md`）。
+
+## 7.3 KMI 符号列表缺口（2026-12-26 发现）
+
+- `gki/aarch64/symbols/` 只有 `base`/`db845c`/`desktop`/`kunit`/`virtual_device`（约 3.8k），缺少 6.18 时的 qcom/xiaomi 等 partner 列表；`pm_stay_awake`/`pm_relax`、`register_kprobe` 等常用导出符号不在列表内。详见 `memory/blockers/ack73-kmi-symbol-list-gap.md`。

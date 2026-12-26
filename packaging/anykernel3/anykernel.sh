@@ -62,9 +62,10 @@ if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 
-# Register the BakaSU LKM module (CONFIG_KSU=m) for first-stage init loading
-# from the boot ramdisk (/lib/modules/modules.load).  BakaSU is no longer
-# built into Image; the module is packaged by the workflow into the ramdisk.
+# Register the BakaSU LKM module (built out-of-tree from third_party/bakasu)
+# for first-stage init loading from the boot ramdisk (/lib/modules/modules.load).
+# BakaSU is not part of the kernel tree or Image; the workflow packages its
+# external-module output into the ramdisk.
 if [ -f "$RAMDISK/lib/modules/kernelsu.ko" ]; then
   set_perm 0 0 755 "$RAMDISK/lib/modules";
   set_perm 0 0 644 "$RAMDISK/lib/modules/kernelsu.ko";
