@@ -67,7 +67,7 @@
 1. `cepheus.config` 将上述驱动设为 `=m`（按键驱动内建）。
 2. workflow 的 `Stage in-tree feature modules for boot ramdisk` 步骤：
    - 收集 `out/` 下全部内建 `.ko` 到临时目录并 `depmod`；
-   - 对入口模块 `ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash` 用 `modprobe --show-depends` 解析完整依赖闭包与加载顺序，写入 `dist/ramdisk_modules/cepheus-modules.load`，并把闭包内 `.ko` 复制到 `dist/ramdisk_modules/`；
+   - 对入口模块 `ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash` 从 depmod 生成的 `modules.dep` 递归解析完整依赖闭包与加载顺序（Python，后序输出），写入 `dist/ramdisk_modules/cepheus-modules.load`，并把闭包内 `.ko` 复制到 `dist/ramdisk_modules/`；
    - 任一入口模块解析失败或缺失即 CI 失败。
 3. AnyKernel3 打包：把 `dist/ramdisk_modules/*` 放入 zip 的 `ramdisk/lib/modules/`；打包步骤校验每个 `.ko` 与 `cepheus-modules.load` 都在 zip 内且内容一致。
 4. `anykernel.sh`：刷机时把 `cepheus-modules.load` 中的模块名按顺序追加到 ramdisk `/lib/modules/modules.load`（去重），由 first-stage init 按依赖顺序 insmod。

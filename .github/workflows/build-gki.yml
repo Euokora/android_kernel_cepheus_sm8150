@@ -346,10 +346,10 @@ jobs:
         run: |
           set -euo pipefail
           # In-tree drivers enabled as modules by cepheus.config (WiFi/BT,
-          # NFC, LEDs).  Resolve their dependency closure with depmod/modprobe
-          # and write a dependency-ordered modules.load fragment which
-          # AnyKernel3 injects into the boot ramdisk together with the .ko
-          # files (first-stage init loads /lib/modules/modules.load in order).
+          # NFC, LEDs).  Resolve their dependency closure from the depmod
+          # database (modules.dep) and write a dependency-ordered
+          # modules.load fragment which AnyKernel3 injects into the boot
+          # ramdisk together with the .ko files.
           ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash"
           MODROOT="${RUNNER_TEMP}/modroot"
           rm -rf "${MODROOT}"
@@ -357,23 +357,53 @@ jobs:
           find out -name '*.ko' -exec cp -t "${MODROOT}/lib/modules/${KVER}/" {} +
           depmod -b "${MODROOT}" "${KVER}"
           ORDER_FILE="${RUNNER_TEMP}/cepheus-modules.load"
-          : > "${ORDER_FILE}"
-          for m in ${ENTRY_MODULES}; do
-            if ! deps="$(modprobe --show-depends -d "${MODROOT}" -S "${KVER}" "${m}" 2>/dev/null)"; then
-              echo "::error title=ModuleDepsFailed::cannot resolve dependency order for ${m}"
-              exit 1
-            fi
-            echo "${deps}" | sed -n 's#.*/\([^/]*\.ko\)$#\1#p' >> "${ORDER_FILE}"
-          done
-          awk 'NF && !seen[$0]++' "${ORDER_FILE}" > "${ORDER_FILE}.uniq"
-          mv "${ORDER_FILE}.uniq" "${ORDER_FILE}"
-          for m in ${ENTRY_MODULES}; do
-            if ! grep -qxF "${m}.ko" "${ORDER_FILE}"; then
-              echo "::error title=MissingEntryModule::${m}.ko not present in resolved load order"
-              cat "${ORDER_FILE}"
-              exit 1
-            fi
-          done
+          python3 - "${MODROOT}/lib/modules/${KVER}" "${ORDER_FILE}" ${ENTRY_MODULES} <<'PY'
+          import os
+          import sys
+
+          moddir, out_path, entries = sys.argv[1], sys.argv[2], sys.argv[3:]
+          depfile = os.path.join(moddir, "modules.dep")
+          deps = {}
+          with open(depfile, encoding="utf-8") as f:
+              for line in f:
+                  line = line.strip()
+                  if not line or ":" not in line:
+                      continue
+                  mod, rest = line.split(":", 1)
+                  name = os.path.basename(mod.strip())
+                  deps[name] = [os.path.basename(p) for p in rest.split() if p]
+
+          order = []
+          seen = set()
+          visiting = set()
+
+          def add(name):
+              if name in seen:
+                  return
+              if name in visiting:
+                  raise SystemExit("dependency cycle at %s" % name)
+              if name not in deps:
+                  raise SystemExit("module %s missing from modules.dep" % name)
+              visiting.add(name)
+              for dep in deps[name]:
+                  add(dep)
+              visiting.discard(name)
+              seen.add(name)
+              order.append(name)
+
+          for entry in entries:
+              add(entry + ".ko")
+
+          missing = [e + ".ko" for e in entries if (e + ".ko") not in seen]
+          if missing:
+              raise SystemExit("entry modules missing from load order: %s" %
+                               " ".join(missing))
+
+          with open(out_path, "w", encoding="utf-8") as f:
+              for name in order:
+                  f.write(name + "\n")
+          PY
+          echo "modules.dep lines: $(wc -l < "${MODROOT}/lib/modules/${KVER}/modules.dep")"
           mkdir -p dist/ramdisk_modules
           rm -f dist/ramdisk_modules/*.ko dist/ramdisk_modules/cepheus-modules.load
           while IFS= read -r ko; do
