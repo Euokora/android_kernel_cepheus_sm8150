@@ -191,6 +191,27 @@ if ! test -e ${objtree}/include/config/auto.conf; then
 	exit 1
 fi
 
+# cepheus-gki-7.3: deterministic kernel release naming.
+# Upstream composes the release from localversion files, CONFIG_LOCALVERSION,
+# LOCALVERSION and git. This project requires exactly
+#   <KERNELVERSION>-Euokora-<12 hex chars of HEAD>
+# e.g. 7.3.6-Euokora-a1b2c3d4e5f6
+# Applied only when srctree is the root of a Linux kernel tree inside a git
+# worktree (the kernel tree may live in a subdirectory of the project
+# repository, so the git top-level is not required to equal srctree).
+# Subdirectory/module and --no-local invocations keep upstream behaviour.
+euokora_gitdir=$(git -C "$srctree" rev-parse --git-dir 2>/dev/null || true)
+euokora_is_ktree=
+if [ -f "${srctree}/Makefile" ] && grep -q '^VERSION = ' "${srctree}/Makefile" &&
+	grep -q '^PATCHLEVEL = ' "${srctree}/Makefile"; then
+	euokora_is_ktree=1
+fi
+if [ -n "${euokora_gitdir}" ] && [ -n "${euokora_is_ktree}" ]; then
+	euokora_commit=$(git -C "$srctree" rev-parse --short=12 HEAD)
+	echo "${KERNELVERSION}-Euokora-${euokora_commit}"
+	exit 0
+fi
+
 # version string from CONFIG_LOCALVERSION
 config_localversion=$(sed -n 's/^CONFIG_LOCALVERSION=\(.*\)$/\1/p' ${objtree}/include/config/auto.conf)
 

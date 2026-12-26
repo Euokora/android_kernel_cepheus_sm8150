@@ -54,3 +54,10 @@ $ sh -n scripts/setlocalversion                          # 语法 OK
   因为内核树现位于根仓库的 `ack-6.18/` 子目录。提交 ID 取自根仓库 HEAD。
 - 适配后本地测试：`scripts/setlocalversion ack-6.18` → `6.18.39-Euokora-<根仓库 HEAD 12位>`；
   `scripts/setlocalversion ack-6.18/drivers/kernelsu` → 上游回退逻辑（不受影响）。
+
+## 迁移到 ACK 7.3 LTS（2026-12-26）
+
+- 迁移 `ack-7.3/` 时漏掉该钩子，导致 CI run `51967060299` 构建成功后 `Check kernel.release matches expected` 失败（7.3 上游拼接出 `7.3.6-4k` 而非目标格式）。
+- 已在 `ack-7.3/scripts/setlocalversion` 同一位置（auto.conf 存在性检查后、`CONFIG_LOCALVERSION` 拼接前）补回同样逻辑；
+  本地验证 `KERNELVERSION=7.3.6 objtree=<fake> sh ack-7.3/scripts/setlocalversion ack-7.3` → `7.3.6-Euokora-72441916c50c`；
+  `--no-local` 保持上游输出 `7.3.6`。该脚本钩子属于 `ack-7.3/` 的最小必要 in-tree 改动之一。

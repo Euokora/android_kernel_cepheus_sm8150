@@ -22,13 +22,14 @@
   - `arch/arm64/boot/dts/qcom/sm8150.dtsi`：standalone ICE 节点、UFS `power-domains = <&gcc UFS_PHY_GDSC>`、`qcom,ice`、`ice crypto@1d90000`（`refgen` 与 DSI `refgen-supply` 7.3 上游已有）；
   - 板级 DTS：`arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dts`（reserved-memory、regulator、UFS/USB/Type-C、触控 FTS521、显示 EA8076 panel、ramoops、RPMh/ICC 等）；
   - 驱动/绑定：`panel-samsung-ea8076-f1mp.c` + panel Kconfig/Makefile + binding（内建，首屏/DRM_CLIENT_LOG 需要早于 ramdisk 模块加载；已适配 7.3 的 `devm_drm_panel_alloc` / `devm_mipi_dsi_attach` API）、`st,fts.yaml`、`qcom,ufs.yaml`/`qcom,inline-crypto-engine.yaml`/`qcom.yaml` 增补；
-  - `drivers/usb/gadget/function/u_serial.c`：g_serial console 回放缓冲 128 KiB（仅调试用途，保留早期启动日志）。
+  - `drivers/usb/gadget/function/u_serial.c`：g_serial console 回放缓冲 128 KiB（仅调试用途，保留早期启动日志）；
+  - `scripts/setlocalversion`：项目内核版本命名 `<版本>-Euokora-<12位HEAD>` 钩子（`memory/decisions/2026-12-19-kernel-naming.md`；7.3 迁移时漏迁，CI run `51967060299` 暴露后已补回）。
 - 内核树外模块：
   - `vendor_modules/cepheus_touch/`（FTS521 触控，外部模块，KMI 校验）；
   - `vendor_modules/cepheus_dummy/`（构建/装载骨架验证）；
   - `third_party/bakasu/`（上游 `kernel/` 快照，GPL-2.0-only；外部 LKM，`make -C ack-7.3 O=out M=third_party/bakasu CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y modules` 产出 `kernelsu.ko`）。
 - `ack-7.3/drivers/kernelsu/` 已移除，`drivers/Kconfig` 与 `drivers/Makefile` 已还原为上游；`cepheus.config` 不再含 `CONFIG_KSU*`；workflow 断言 `ack-7.3` 内无 `kernelsu` 路径/钩子，且 `.config` 中无 `CONFIG_KSU*`。
-- CI 记录：7.3 首次构建 run `51962330998` 在面板驱动处失败（Linux 7.3 移除 `drm_panel_init`，改用 `devm_drm_panel_alloc()`），已修复；BakaSU 移出内核树与 out-of-tree 构建步骤已加入 workflow，待下一次 CI 验证。
+- CI 记录：7.3 首次构建 run `51962330998` 在面板驱动处失败（Linux 7.3 移除 `drm_panel_init`，改用 `devm_drm_panel_alloc()`），已修复；run `51967060299`（清洁基线提交 `72441916c`）**Image/modules/DTB 构建成功**，但在 `Check kernel.release matches expected` 失败——7.3 迁移时漏迁 `scripts/setlocalversion` 命名钩子（release 变成带 `-4k` 的旧拼接），已补回并本地验证输出 `7.3.6-Euokora-72441916c50c`；BakaSU 移出内核树与 out-of-tree 构建步骤已加入 workflow，待下一次 CI 验证。
 - 7.3 KMI 列表现状与阻塞（需决策）：`android18-7.3-lts` 的 `gki/aarch64/symbols/` 仅含 `base`/`db845c`/`desktop`/`kunit`/`virtual_device`（约 3.8k 符号，缺少 6.18 时的 qcom/xiaomi 等 vendor 列表）。旧 6.18 `cepheus_touch.ko` 回测显示 `__mutex_init`/`pm_stay_awake`/`pm_relax` 不在该列表（7.3 源码中 `mutex_init()` 已改为调用导出的 `mutex_init_generic`；`pm_stay_awake`/`pm_relax` 仍为 `EXPORT_SYMBOL_GPL`）。现有 KMI 门禁按此不完整列表会误报，详见 `memory/blockers/ack73-kmi-symbol-list-gap.md`。
 - 6.18 基线的真机经验（仍适用于 7.3 调试）：
   - 已打通：内核启动 banner、USB g_serial 串口控制台（`console=ttyGS0`，`ttyGS0` 在 PC 上枚举为 CDC ACM）、DRM 启动日志到屏幕（`DRM_CLIENT_LOG`）、UFS power-domain 修复后不再 link startup failed。

@@ -46,6 +46,7 @@ git -c core.longpaths=true -c core.autocrlf=false clone --progress --depth 1 --s
 3. bindings：`arm/qcom.yaml`（xiaomi,cepheus）、`crypto/qcom,inline-crypto-engine.yaml`（sm8150）、`ufs/qcom,ufs.yaml`、新增 `display/panel/samsung,ea8076-f1mp.yaml`、新增 `input/touchscreen/st,fts.yaml`。
 4. `drivers/gpu/drm/panel/panel-samsung-ea8076-f1mp.c`（新增）+ panel Kconfig/Makefile。
 5. `drivers/usb/gadget/function/u_serial.c`：`GS_CONSOLE_BUF_SIZE` 128KiB。
+   `scripts/setlocalversion`：7.3 迁移时漏迁了项目内核命名钩子（`<版本>-Euokora-<12位HEAD>`），CI run `51967060299` 构建成功后 release check 暴露；已在 7.3 同位置补回（`7.3.6-Euokora-72441916c50c`）。
 6. BakaSU（2026-12-26 晚修正）：不进入内核树；上游 `kernel/` 快照放在 `third_party/bakasu/`，作为外部模块构建 `kernelsu.ko`（`M=third_party/bakasu CONFIG_KSU=m ...`）；`ack-7.3/drivers/Kconfig`/`Makefile` 已还原为导入基线，`drivers/kernelsu/` 已删除（见 `memory/decisions/2026-12-26-clean-ack-baseline-bakasu-out-of-tree.md`）。
 
 ## 7.3 KMI 符号列表缺口（2026-12-26 发现）
