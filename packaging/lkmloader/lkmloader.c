@@ -832,14 +832,14 @@ static void wait_for_ufs_partitions(void)
         return;
     }
 
-    for (int round = 0; round < 150; round++) {
+    int found_system = 0;
+    for (int round = 0; round < 150 && !found_system; round++) {
         long dfd = ksys_openat(AT_FDCWD, "/sys/class/block",
                                O_RDONLY | O_DIRECTORY, 0);
         if (dfd < 0) {
             if (round == 0 || round == 50)
                 klog_val("open /sys/class/block failed errno=", -dfd);
         } else {
-            int found_system = 0;
             int entries = 0, shown = 0;
             for (;;) {
                 long n = ksys_getdents64(dfd, g_dent_buf, (long)sizeof(g_dent_buf));
@@ -895,7 +895,8 @@ static void wait_for_ufs_partitions(void)
         }
         ksys_nanosleep(0, 100000000L);
     }
-    klog("UFS system partition wait timed out");
+    if (!found_system)
+        klog("UFS system partition wait timed out");
     ksys_umount2("/sys", MNT_DETACH);
 }
 

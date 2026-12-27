@@ -125,8 +125,22 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
 
-	/* Brightness Control */
-	mipi_dsi_dcs_set_display_brightness_multi(&dsi_ctx, 0x0000);
+	/* Brightness Control: apply the backlight's initial brightness (16-bit
+	 * DCS 0x51, 11-bit value) here.  backlight_device_register() does not
+	 * call update_status(), and the legacy 8-bit _multi helper wrote zero,
+	 * leaving the panel black until userspace touched /sys/class/backlight.
+	 * Setting the default brightness makes in-kernel drm_log console output
+	 * visible from early boot. */
+	if (!dsi_ctx.accum_err) {
+		u16 brightness = 1024;
+		int ret;
+
+		if (ctx->panel.backlight)
+			brightness = ctx->panel.backlight->props.brightness;
+		ret = mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
+		if (ret < 0)
+			dsi_ctx.accum_err = ret;
+	}
 
 	/* Display On */
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
