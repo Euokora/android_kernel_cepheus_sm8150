@@ -833,12 +833,19 @@ static void wait_for_ufs_partitions(void)
     for (int round = 0; round < 150; round++) {
         long dfd = ksys_openat(AT_FDCWD, "/sys/class/block",
                                O_RDONLY | O_DIRECTORY, 0);
-        if (dfd >= 0) {
+        if (dfd < 0) {
+            if (round == 0 || round == 50)
+                klog_val("open /sys/class/block failed errno=", -dfd);
+        } else {
             int found_system = 0;
+            int entries = 0, shown = 0;
             for (;;) {
                 long n = ksys_getdents64(dfd, g_dent_buf, (long)sizeof(g_dent_buf));
-                if (n <= 0)
+                if (n <= 0) {
+                    if (round == 0)
+                        klog_val("getdents64 /sys/class/block ret=", n);
                     break;
+                }
                 for (long off = 0; off < n; ) {
                     struct linux_dirent64 *d =
                         (struct linux_dirent64 *)(g_dent_buf + off);
@@ -847,6 +854,7 @@ static void wait_for_ufs_partitions(void)
                     if (name[0] == '.' &&
                         (name[1] == '\0' || (name[1] == '.' && name[2] == '\0')))
                         continue;
+                    entries++;
                     char *p = g_path, *end = g_path + sizeof(g_path) - 32;
                     p = buf_put(p, "/sys/class/block/");
                     for (const char *s = name; *s && p < end; )
@@ -863,6 +871,10 @@ static void wait_for_ufs_partitions(void)
                         continue;
                     g_uevent[ulen] = '\0';
                     char *part = uevent_value((char *)g_uevent, "PARTNAME=");
+                    if (part && round == 0 && shown < 8) {
+                        klog_str("  PARTNAME=", part);
+                        shown++;
+                    }
                     if (part && my_streq(part, "system")) {
                         found_system = 1;
                         break;
@@ -871,6 +883,8 @@ static void wait_for_ufs_partitions(void)
                 if (found_system || n < (long)sizeof(g_dent_buf))
                     break;
             }
+            if (round == 0)
+                klog_val("/sys/class/block entries=", entries);
             ksys_close(dfd);
             if (found_system) {
                 klog("UFS system partition ready");
@@ -879,6 +893,7 @@ static void wait_for_ufs_partitions(void)
         }
         ksys_nanosleep(0, 100000000L);
     }
+    klog("UFS system partition wait timed out");
     ksys_umount2("/sys", MNT_DETACH);
 }
 
