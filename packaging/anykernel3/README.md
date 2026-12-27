@@ -27,9 +27,9 @@ dependency-ordered `cepheus-modules.load` list.
 - Both zips carry `lkmloader` (original freestanding C static aarch64 in
   `packaging/lkmloader/`).  `anykernel.sh` saves `/init` as `/init.real` and
   installs `lkmloader` as `/init` (idempotent).  Before handing off,
-  `lkmloader` creates `/dev/block/by-name/*` symlinks from `/sys/class/block`
-  uevents and waits for `PARTNAME=system` (ACK 7.3 UFS probe can finish only
-  ~100 ms before `/init`, otherwise first-stage mount fails).  In the
+  `lkmloader` mounts sysfs and waits for `PARTNAME=system` in
+  `/sys/class/block/*/uevent` (ACK 7.3 UFS probe can finish only ~100 ms
+  before `/init`, otherwise first-stage mount fails).  In the
   `-bakasu` zip it also mounts `/proc`, rewrites `kernelsu.ko`'s `SHN_UNDEF`
   symbols from `/proc/kallsyms` to `SHN_ABS` + runtime address, calls
   `init_module` with `/ksu_config` + `block_modules=`, then unmounts `/proc`

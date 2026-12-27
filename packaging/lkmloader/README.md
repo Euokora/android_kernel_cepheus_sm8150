@@ -5,12 +5,13 @@ built by `.github/workflows/build-gki.yml` with the AOSP prebuilt clang/lld.
 It runs as `/init` in both AnyKernel3 variants (with `/init.real` holding the
 ROM's original first-stage init).  It has two roles:
 
-1. **First-stage `/dev/block/by-name/*` preparation (both zips)**: walks
-   `/sys/class/block/*/uevent` and creates `/dev/block/by-name/<PARTNAME>`
-   symlinks, waiting up to 15 s for `PARTNAME=system`.  ACK 7.3's UFS link
-   startup can finish only ~100 ms before `/init`, so Android's first-stage
-   mount otherwise races with GPT partition scanning and aborts with
-   `realpath failed: /dev/block/by-name/system`.
+1. **UFS partition scan wait (both zips)**: mounts `sysfs`, polls
+   `/sys/class/block/*/uevent` for `PARTNAME=system` (up to 15 s), then
+   unmounts `sysfs` and hands off.  ACK 7.3's UFS link startup can finish only
+   ~100 ms before `/init`, so Android's first-stage mount otherwise races with
+   ueventd cold boot and aborts with `realpath failed: /dev/block/by-name/system`.
+   (ueventd mounts `/dev` tmpfs itself, so pre-creating symlinks here would be
+   wiped; waiting for the partitions is the correct fix.)
 2. **BakaSU LKM loading (`-bakasu` zip only)**: lets `kernelsu.ko` load on the
    clean ACK 7.3 LTS baseline without exporting non-KMI symbols from the kernel.
 
