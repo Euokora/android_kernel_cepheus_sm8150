@@ -31,6 +31,11 @@
   本决策；`.workbuddy/memory/2026-12-27.md` 追加。
 - 本地验证：`sh -n packaging/anykernel3/anykernel.sh` 通过；workflow YAML 解析通过、全部 run 块
   `bash -n` 通过；C 文件括号/关键符号静态检查通过。未本地编译（遵守规则 15/“禁止本地编译”）。
+- CI 结果（2026-12-27）：run `52033882720`（提交 `6a3582d41`）`completed/success`，27 步中含
+  `Build BakaSU LKM loader (static aarch64)`、模块符号门禁、闭包暂存、`Package AnyKernel3`（两 zip 校验）
+  全部成功；artifact `kernel-7.3.6-Euokora-6a3582d414d7`（156,722,255 B）+ `diagnostics-52033882720`。
+  待用户真机测试：先普通包验证批次 1，再 `-bakasu` 包验证 BakaSU；如 7.3 运行时失败，则按“先真机测试+
+  批次 2 移植”方向继续，BakaSU 留待后续。
 - 风险/下一步：
   - loader 本身只在 aarch64 真机运行，CI 仅静态校验 ELF；首次真机若 `/init` 替换/加载失败会表现
     为日志/或卡住（loader 保证仍 exec 真 init；失败可 fastboot 刷回备份 boot）。

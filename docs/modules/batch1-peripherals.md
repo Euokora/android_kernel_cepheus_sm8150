@@ -79,5 +79,5 @@
 - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、release/UTS/banner、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（未导出符号），导致后续打包步骤未执行。已按用户决定调整：模块符号门禁改对照 `out/Module.symvers`，BakaSU 加 `KBUILD_MODPOST_WARN=1` 且不注入 ramdisk。
 - CI run `51992706391`（提交 `9d8aca927`）**全部通过**：BakaSU、模块符号检查（out/Module.symvers）、`scripts/resolve_ramdisk_modules.py` 依赖闭包暂存、AnyKernel3 打包校验与 artifact 上传。产物：`kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB）。
 - 卡刷包内已确认包含 `cepheus_touch.ko`、`cepheus-modules.load` 与闭包内建模块（WiFi/BT/NFC/LED），不含 BakaSU `kernelsu.ko`（仅作为 `dist/vendor_modules/kernelsu.ko` artifact）。
-- 2026-12-27：新增 `lkmloader` 与可选 `-bakasu` zip（含 `lkmloader`/`kernelsu.ko`）；本地通过 anykernel.sh/YAML 语法检查，待 CI 构建与真机验证。建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（BakaSU 在 7.3 的运行时兼容性未知，刷前确认 `E:/Cepheus/artifacts/backup-20261226/` 备份和 `E:/Cepheus/artifacts/backup-20261226/boot-backup-cepheus-20261226.img`）。
+- 2026-12-27：新增 `lkmloader` 与可选 `-bakasu` zip（含 `lkmloader`/`kernelsu.ko`）；本地通过 anykernel.sh/YAML 语法检查；CI run `52033882720`（提交 `6a3582d41`）**全流程通过**（含 `Build BakaSU LKM loader (static aarch64)` 与两 zip 打包校验），artifact `kernel-7.3.6-Euokora-6a3582d414d7`。建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（BakaSU 在 7.3 的运行时兼容性未知，刷前确认 `E:/Cepheus/artifacts/backup-20261226/` 备份和 `E:/Cepheus/artifacts/backup-20261226/boot-backup-cepheus-20261226.img`）。
 - 真机：待用户安排。

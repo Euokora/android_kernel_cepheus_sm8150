@@ -27,7 +27,7 @@
   - 模块注入：workflow 用 `depmod`/`modprobe --show-depends` 解析依赖闭包并生成 `dist/ramdisk_modules/cepheus-modules.load`，AnyKernel3 把闭包 `.ko` 放入 ramdisk `/lib/modules/`，由 `anykernel.sh` 按依赖顺序追加到 `modules.load`。
   - 运行时阻塞：WiFi/BT/remoteproc 等固件在 first-stage init（`/vendor` 挂载前）不可用；WiFi/NFC/BT 的 Android HAL 兼容性待 ROM 移植阶段解决，见 `memory/blockers/ack73-feature-runtime-firmware.md`。
   - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（69 个未导出符号，KernelSU LKM 设计使然，见 `memory/discoveries/bakasu-lkm-loader.md`）。已按用户决定：模块符号门禁改用 `out/Module.symvers` 对照（`scripts/check_module_symbols.sh`），BakaSU 用 `KBUILD_MODPOST_WARN=1` 产出 `kernelsu.ko`。CI run `51992706391`（提交 `9d8aca927`）与 `51995429048`（提交 `5ec57703b`）**全部步骤通过**，产出 `kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB，普通卡刷包 `cepheus-AnyKernel3-7.3.6-Euokora-9d8aca927124.zip` 含触控与 WiFi/BT/NFC/LED 内建模块，不含 BakaSU；`kernelsu.ko` 仅作 artifact）。
-  - BakaSU LKM 适配（2026-12-27 新增，待 CI 验证）：新增原创 freestanding C 加载器 `packaging/lkmloader/lkmloader.c`（静态 aarch64），workflow 构建 `dist/lkmloader` 并额外产出 `cepheus-AnyKernel3-${KVER}-bakasu.zip`（含 `lkmloader` 作为 `/init`、原 `/init`→`/init.real`、ramdisk 根 `kernelsu.ko`）；普通 zip 不变。真机测试建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（模块在 7.3 上的运行时兼容性仍未知，刷前确认备份）。
+  - BakaSU LKM 适配（2026-12-27 已通过 CI run `52033882720`，提交 `6a3582d41`）：新增原创 freestanding C 加载器 `packaging/lkmloader/lkmloader.c`（静态 aarch64，AOSP clang `-nostdlib -static -no-pie -fuse-ld=lld`，CI 校验 ET_EXEC/EM_AARCH64/无 INTERP/DYNAMIC），workflow 产出 `dist/lkmloader` 与 `cepheus-AnyKernel3-${KVER}-bakasu.zip`（`lkmloader` 作为 `/init`、原 `/init`→`/init.real`、ramdisk 根 `kernelsu.ko`）；普通 zip 不变。CI artifact `kernel-7.3.6-Euokora-6a3582d414d7`（约 156.7 MB，含两个 zip）；真机测试建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（模块在 7.3 上的运行时兼容性待验证，刷前确认备份）。
 
 - `ack-7.3/` 内保留的板级必要改动（洁净基线之外的唯一例外）：
   - `arch/arm64/boot/dts/qcom/sm8150.dtsi`：standalone ICE 节点、UFS `power-domains = <&gcc UFS_PHY_GDSC>`、`qcom,ice`、`ice crypto@1d90000`（`refgen` 与 DSI `refgen-supply` 7.3 上游已有）；
@@ -377,4 +377,4 @@ workflow 只能使用仓库内已提交的 `ack-7.3/` 源码以及仓库内已�
 
 ---
 
-当前阶段：**阶段 4 批次 1 已通过 CI；BakaSU LKM 运行时加载器（`lkmloader` + 可选 `-bakasu` 包）已实现，待 CI 与真机验证** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 在 `third_party/bakasu/` 作为外部 LKM 构建；7.3 KMI 静态门禁缺口按用户决定暂放一边（先推进硬件驱动）；设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。
+当前阶段：**阶段 4 批次 1 已通过 CI；BakaSU LKM 运行时加载器（`lkmloader` + 可选 `-bakasu` 包）已通过 CI run `52033882720`，待真机验证** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 在 `third_party/bakasu/` 作为外部 LKM 构建；7.3 KMI 静态门禁缺口按用户决定暂放一边（先推进硬件驱动）；设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。
