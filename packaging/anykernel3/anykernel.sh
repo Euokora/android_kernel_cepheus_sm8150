@@ -49,6 +49,12 @@ dump_boot;
 # early kernel logs can be read on a PC via /dev/ttyACM* without display/adb.
 patch_cmdline "console=ttyGS0" "console=ttyGS0";
 
+# Mainline drm_log console (CONFIG_DRM_CLIENT_LOG=y, CONFIG_DRM_CLIENT_DEFAULT="log")
+# prints the kernel boot log on the panel.  register_console() only enables
+# consoles matching a cmdline "console=" entry, so drm_log must be listed
+# explicitly even when ttyMSM0/ttyGS0 are present.
+patch_cmdline "console=drm_log" "console=drm_log";
+
 # Register the GKI-compatible cepheus touch vendor module for first-stage
 # init loading from the boot ramdisk (/lib/modules/modules.load).
 if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then

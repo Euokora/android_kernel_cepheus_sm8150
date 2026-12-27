@@ -87,8 +87,6 @@ int msm_framebuffer_prepare(struct drm_framebuffer *fb, bool needs_dirtyfb)
 	for (i = 0; i < n; i++) {
 		msm_gem_vma_get(fb->obj[i]);
 		ret = msm_gem_get_and_pin_iova(fb->obj[i], vm, &msm_fb->iova[i]);
-		pr_info("cep7dbg FB[%u]: iova[%d]: %08llx (ret=%d)\n",
-			fb->base.id, i, msm_fb->iova[i], ret);
 		drm_dbg_state(fb->dev, "FB[%u]: iova[%d]: %08llx (%d)\n",
 			      fb->base.id, i, msm_fb->iova[i], ret);
 		if (ret)

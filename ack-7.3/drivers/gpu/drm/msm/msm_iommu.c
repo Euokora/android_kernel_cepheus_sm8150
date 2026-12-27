@@ -698,7 +698,6 @@ static int msm_iommu_map(struct msm_mmu *mmu, uint64_t iova,
 		iova |= GENMASK_ULL(63, 49);
 
 	ret = iommu_map_sgtable(iommu->domain, iova, sgt, prot);
-	pr_info("cep7dbg iommu_map_sgtable iova=%08llx len=%zu ret=%zd\n", iova, len, ret);
 	if (ret < 0)
 		return ret;
 
