@@ -44,3 +44,7 @@
   未在 7.3 KMI 列表中的已导出符号仅 note 报告；`gki/aarch64/symbols` 未修改。
 - BakaSU LKM 因未解析符号（非导出）无法用普通 `modules.load` 加载，暂不注入 ramdisk，见
   `memory/discoveries/bakasu-lkm-loader.md` 与 `memory/decisions/2026-12-27-ci-unblock-module-symbol-gate-bakasu-deferred.md`。
+- 2026-12-27 后续：已新增原创 `lkmloader`（`packaging/lkmloader/`）作为可选 `-bakasu` zip 的 `/init`
+  包装器，运行时按 `/proc/kallsyms` 重写 `kernelsu.ko` 的 `SHN_UNDEF` 为 `SHN_ABS` 后 `init_module`，
+  再 `execve /init.real`；内核基线未改动、KMI 符号列表未改动。待 CI 与真机验证；若 7.3 运行时兼容性
+  失败，则退回“先真机测试批次 1 + 批次 2 移植”，BakaSU 留待后续。

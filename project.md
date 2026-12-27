@@ -10,7 +10,7 @@
 - 项目开源至 GitHub，**所有构建（Image、vendor/内核模块、dtbs_check、AnyKernel3 打包）一律通过 GitHub Actions 完成，禁止本机编译**。
 - 驱动策略：尽可能重写为符合 7.3 驱动模型的 vendor 模块，不依赖 4.14 驱动的向下兼容加载。
 - 内核树洁净基线原则：`ack-7.3/` 只保留 ACK 上游 + 板级必需的最小改动（DTS/binding、EA8076 面板驱动、u_serial 调试缓冲，见当前状态清单）；其余硬件驱动和 root 方案一律以模块形式存在（`vendor_modules/` 或 `third_party/`），不进入内核树，也不引入内联 KSU 钩子。
-- BakaSU 策略：不在内核树内、不内置进 Image。BakaSU 上游 `kernel/` 快照（GPL-2.0-only）作为独立第三方目录放在 `third_party/bakasu/`，由 GitHub Actions 以外部模块方式针对内核构建产物编译出 `third_party/bakasu/kernelsu.ko`，打包进 AnyKernel3；刷机时 AnyKernel3 写入 boot ramdisk 的 `/lib/modules/` 并在 `modules.load` 注册，由 first-stage init 加载（LKM 模式）。
+- BakaSU 策略：不在内核树内、不内置进 Image。BakaSU 上游 `kernel/` 快照（GPL-2.0-only）作为独立第三方目录放在 `third_party/bakasu/`，由 GitHub Actions 以外部模块方式针对内核构建产物编译出 `third_party/bakasu/kernelsu.ko`（`KBUILD_MODPOST_WARN=1`，保留未导出符号）；可加载性由 BakaSU 侧的 `lkmloader`（`packaging/lkmloader/`，原创 no-libc 静态 aarch64 程序，GPL-3.0-or-later）提供：在可选 `-bakasu` AnyKernel3 zip 中，`anykernel.sh` 把原 first-stage `/init` 保存为 `/init.real`、以 `lkmloader` 作为 `/init`，并把 `kernelsu.ko` 放到 ramdisk 根 `/kernelsu.ko`；`lkmloader` 挂载 `/proc`、按 `/proc/kallsyms` 把 `kernelsu.ko` 的 `SHN_UNDEF` 符号改写为 `SHN_ABS` + 运行时地址后 `init_module`，再 `execve` `/init.real`。普通 zip 不含 BakaSU 与 `/init` 替换。
 - 明确不启用：SUSFS、KPM。
 
 ---
@@ -26,7 +26,8 @@
   - Bluetooth：`&uart13` `qcom,wcn3998-bt`（hci_qca），`CONFIG_BT_HCIUART_QCA=y`、`CONFIG_BT_HCIUART=m`。
   - 模块注入：workflow 用 `depmod`/`modprobe --show-depends` 解析依赖闭包并生成 `dist/ramdisk_modules/cepheus-modules.load`，AnyKernel3 把闭包 `.ko` 放入 ramdisk `/lib/modules/`，由 `anykernel.sh` 按依赖顺序追加到 `modules.load`。
   - 运行时阻塞：WiFi/BT/remoteproc 等固件在 first-stage init（`/vendor` 挂载前）不可用；WiFi/NFC/BT 的 Android HAL 兼容性待 ROM 移植阶段解决，见 `memory/blockers/ack73-feature-runtime-firmware.md`。
-  - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（69 个未导出符号，KernelSU LKM 设计使然，见 `memory/discoveries/bakasu-lkm-loader.md`）。已按用户决定：模块符号门禁改用 `out/Module.symvers` 对照（`scripts/check_module_symbols.sh`），BakaSU 用 `KBUILD_MODPOST_WARN=1` 产出 `kernelsu.ko` 但暂不注入 ramdisk/`modules.load`。CI run `51992706391`（提交 `9d8aca927`）**全部步骤通过**，产出 `kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB，卡刷包 `cepheus-AnyKernel3-7.3.6-Euokora-9d8aca927124.zip`，含触控与 WiFi/BT/NFC/LED 内建模块，不含 BakaSU；`kernelsu.ko` 仅作 artifact）。待用户安排真机刷入测试。
+  - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（69 个未导出符号，KernelSU LKM 设计使然，见 `memory/discoveries/bakasu-lkm-loader.md`）。已按用户决定：模块符号门禁改用 `out/Module.symvers` 对照（`scripts/check_module_symbols.sh`），BakaSU 用 `KBUILD_MODPOST_WARN=1` 产出 `kernelsu.ko`。CI run `51992706391`（提交 `9d8aca927`）与 `51995429048`（提交 `5ec57703b`）**全部步骤通过**，产出 `kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB，普通卡刷包 `cepheus-AnyKernel3-7.3.6-Euokora-9d8aca927124.zip` 含触控与 WiFi/BT/NFC/LED 内建模块，不含 BakaSU；`kernelsu.ko` 仅作 artifact）。
+  - BakaSU LKM 适配（2026-12-27 新增，待 CI 验证）：新增原创 freestanding C 加载器 `packaging/lkmloader/lkmloader.c`（静态 aarch64），workflow 构建 `dist/lkmloader` 并额外产出 `cepheus-AnyKernel3-${KVER}-bakasu.zip`（含 `lkmloader` 作为 `/init`、原 `/init`→`/init.real`、ramdisk 根 `kernelsu.ko`）；普通 zip 不变。真机测试建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（模块在 7.3 上的运行时兼容性仍未知，刷前确认备份）。
 
 - `ack-7.3/` 内保留的板级必要改动（洁净基线之外的唯一例外）：
   - `arch/arm64/boot/dts/qcom/sm8150.dtsi`：standalone ICE 节点、UFS `power-domains = <&gcc UFS_PHY_GDSC>`、`qcom,ice`、`ice crypto@1d90000`（`refgen` 与 DSI `refgen-supply` 7.3 上游已有）；
@@ -37,7 +38,8 @@
 - 内核树外模块：
   - `vendor_modules/cepheus_touch/`（FTS521 触控，外部模块，KMI 校验）；
   - `vendor_modules/cepheus_dummy/`（构建/装载骨架验证）；
-  - `third_party/bakasu/`（上游 `kernel/` 快照，GPL-2.0-only；外部 LKM，`make -C ack-7.3 O=out M=third_party/bakasu CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y modules` 产出 `kernelsu.ko`）。
+  - `third_party/bakasu/`（上游 `kernel/` 快照，GPL-2.0-only；外部 LKM，`make -C ack-7.3 O=out M=third_party/bakasu CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y modules` 产出 `kernelsu.ko`）；
+  - `packaging/lkmloader/`（BakaSU LKM 用户态加载器，原创 GPL-3.0-or-later，不进内核树；见 `packaging/lkmloader/README.md`）。
 - `ack-7.3/drivers/kernelsu/` 已移除，`drivers/Kconfig` 与 `drivers/Makefile` 已还原为上游；`cepheus.config` 不再含 `CONFIG_KSU*`；workflow 断言 `ack-7.3` 内无 `kernelsu` 路径/钩子，且 `.config` 中无 `CONFIG_KSU*`。
 - CI 记录：7.3 首次构建 run `51962330998` 在面板驱动处失败（Linux 7.3 移除 `drm_panel_init`，改用 `devm_drm_panel_alloc()`），已修复；run `51967060299`（清洁基线提交 `72441916c`）**Image/modules/DTB 构建成功**，但在 `Check kernel.release matches expected` 失败——7.3 迁移时漏迁 `scripts/setlocalversion` 命名钩子（release 变成带 `-4k` 的旧拼接），已补回并本地验证输出 `7.3.6-Euokora-72441916c50c`；BakaSU 移出内核树与 out-of-tree 构建步骤已加入 workflow，待下一次 CI 验证。
 - 7.3 KMI 列表现状与阻塞（需决策）：`android18-7.3-lts` 的 `gki/aarch64/symbols/` 仅含 `base`/`db845c`/`desktop`/`kunit`/`virtual_device`（约 3.8k 符号，缺少 6.18 时的 qcom/xiaomi 等 vendor 列表）。旧 6.18 `cepheus_touch.ko` 回测显示 `__mutex_init`/`pm_stay_awake`/`pm_relax` 不在该列表（7.3 源码中 `mutex_init()` 已改为调用导出的 `mutex_init_generic`；`pm_stay_awake`/`pm_relax` 仍为 `EXPORT_SYMBOL_GPL`）。现有 KMI 门禁按此不完整列表会误报，详见 `memory/blockers/ack73-kmi-symbol-list-gap.md`。
@@ -93,7 +95,7 @@
 
 ### BakaSU（LKM 模块方式）
 
-- 角色：root 方案，内核树外 LKM。上游内核侧源码（`kernel/` 目录，GPL-2.0-only）放在 `third_party/bakasu/`（不进入 `ack-7.3/`），由 GitHub Actions 以外部模块方式针对 `ack-7.3` 构建产物编译为 `third_party/bakasu/kernelsu.ko`，再由 AnyKernel3 写入 ramdisk `/lib/modules/` 并在 `modules.load` 注册，由 first-stage init 加载。
+- 角色：root 方案，内核树外 LKM。上游内核侧源码（`kernel/` 目录，GPL-2.0-only）放在 `third_party/bakasu/`（不进入 `ack-7.3/`），由 GitHub Actions 以外部模块方式针对 `ack-7.3` 构建产物编译为 `third_party/bakasu/kernelsu.ko`；加载由 `packaging/lkmloader/lkmloader.c` 实现（原创 freestanding C，协议兼容 BakaSU `userspace/ksuinit`），仅打包进可选 `-bakasu` AnyKernel3 zip：ramdisk 根 `/kernelsu.ko` + `lkmloader` 作为 `/init`（原 `/init` 存为 `/init.real`），不写入 `modules.load`。普通 zip 不含 BakaSU。
 - 编译方式：`make -C ack-7.3 O=out ARCH=arm64 LLVM=1 M=third_party/bakasu CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y modules`；`CONFIG_KSU*` 仅是 Kbuild 的 make 变量，内核 `.config` 与 `ack-7.3` 中不存在 `CONFIG_KSU*`。
 - 钩子模式：Tracepoint Syscall Redirect（`CONFIG_KSU_TRACEPOINT_HOOK=y`，GKI 2.0 5.10+ 默认且 LKM 模式唯一支持）。
 - 许可证：`kernel/` 目录 GPL-2.0-only（与内核兼容）；`kernel/` 以外部分 GPL-3.0-or-later（不得进入内核树）。uapi 头文件逐文件 SPDX 为 GPL-2.0-only WITH Linux-syscall-note，随 BakaSU 源码放在 `third_party/bakasu/` 内（见 `memory/decisions/2026-12-19-bakasu-uapi-headers.md`）。
@@ -132,7 +134,7 @@
 10. **BakaSU 以 out-of-tree LKM 方式集成，`ack-7.3/` 保持 ACK 洁净基线**：
     - BakaSU 上游 `kernel/` 快照（GPL-2.0-only）位于 `third_party/bakasu/`，禁止复制、软链或 vendored 进 `ack-7.3/`；禁止修改 `ack-7.3/drivers/Kconfig`、`ack-7.3/drivers/Makefile` 接入 kernelsu。
     - `ack-7.3/` 中不得存在 `drivers/kernelsu/`；内核 `.config` 与 `device/xiaomi/cepheus/cepheus.config` 中不得出现任何 `CONFIG_KSU*`。
-    - GitHub Actions 以外部模块方式编译 `third_party/bakasu/kernelsu.ko`（make 变量 `CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y`），由 AnyKernel3 写入 boot ramdisk `/lib/modules/` 并注册到 `modules.load`，由 first-stage init 加载。
+    - GitHub Actions 以外部模块方式编译 `third_party/bakasu/kernelsu.ko`（make 变量 `CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y KBUILD_MODPOST_WARN=1`）；它保留未导出符号，禁止加入 `modules.load`/普通 insmod，只能通过 `lkmloader`（用户态 `/proc/kallsyms` 重写符号表后 `init_module`，再交回 `/init.real`）加载；`lkmloader` 源码在 `packaging/lkmloader/`（原创 GPL-3.0-or-later，不进入内核树），且仅出现在可选 `-bakasu` AnyKernel3 zip 中。
     - 不启用 SUSFS，不实现 KPM。
     - `ack-7.3/` 内只允许板级必需改动：DTS/DTSI、binding、EA8076 面板驱动（首屏/DRM_CLIENT_LOG 需内建）、`u_serial.c` 128 KiB 调试缓冲；其余驱动和功能一律以模块（`vendor_modules/` 或 `third_party/`）形式实现。
 
@@ -295,8 +297,9 @@ cepheus-gki/
 1. BakaSU 上游 `kernel/` 快照放在 `third_party/bakasu/`（GPL-2.0-only，保留 `LICENSE`），不进入 `ack-7.3/`。
 2. `ack-7.3/drivers/kernelsu/` 已移除，`drivers/Kconfig` / `drivers/Makefile` 已还原为上游；`cepheus.config` 不再含 `CONFIG_KSU*`；`verify_kernel_tree.sh` 校验洁净基线。
 3. workflow 以外部模块方式构建：`make -C ack-7.3 O=out ARCH=arm64 LLVM=1 M=third_party/bakasu CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y CONFIG_KSU_MULTI_MANAGER_SUPPORT=y modules` → `third_party/bakasu/kernelsu.ko`。
-4. AnyKernel3 打包进 `ramdisk/lib/modules/` 并由 `anykernel.sh` 注册到 `modules.load`。
-5. **待决策**：7.3 ACK 分支的 `gki/aarch64/symbols/` 缺少 partner 列表（只有约 3.8k 通用符号）；对 `kernelsu.ko` 的 KMI 校验策略需用户确认（见 `memory/blockers/ack73-kmi-symbol-list-gap.md`）。
+4. BakaSU `kernelsu.ko` 不再写入 `ramdisk/lib/modules/` 或 `modules.load`；改为可选 `-bakasu` AnyKernel3 zip：`$AKHOME/lkmloader`（静态 aarch64，workflow 用 AOSP clang 以 `-ffreestanding -nostdlib -static` 构建）+ ramdisk 根 `kernelsu.ko`，`anykernel.sh` 检测到两者时才将 `/init` 备份为 `/init.real` 并把 `lkmloader` 装为 `/init`（幂等；重刷时保留已有 `/init.real`）。`lkmloader` 从 `/proc/kallsyms` 解析/改写全部 `SHN_UNDEF` 符号为 `SHN_ABS`，用 `/ksu_config` + `block_modules=` 参数 `init_module`，随后 `execve` 真 init；任何失败仅打 `/dev/kmsg` 并仍交回真 init。普通 zip 不含 BakaSU、不做 `/init` 替换。
+5. KMI 静态门禁按用户决定改为对照 `out/Module.symvers`（`scripts/check_module_symbols.sh`）；BakaSU 的未导出符号由 `lkmloader` 在运行时解决，7.3 符号清单缺口仍见 `memory/blockers/ack73-kmi-symbol-list-gap.md`。
+6. 新增 `packaging/lkmloader/{lkmloader.c,README.md}`（原创实现，GPL-3.0-or-later，不复制上游 Rust 代码），许可证与路径已按规则 13 报告；`third_party/bakasu/` 仍只含上游 `kernel/` 快照。
 
 ### 阶段 D：构建与真机验证
 
@@ -374,4 +377,4 @@ workflow 只能使用仓库内已提交的 `ack-7.3/` 源码以及仓库内已�
 
 ---
 
-当前阶段：**阶段 4 批次 1（按键/LED/NFC/WiFi/BT 树内驱动启用）已实现，待 GitHub Actions 验证** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 在 `third_party/bakasu/` 作为外部 LKM 构建；7.3 KMI 静态门禁缺口按用户决定暂放一边（先推进硬件驱动）；设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。
+当前阶段：**阶段 4 批次 1 已通过 CI；BakaSU LKM 运行时加载器（`lkmloader` + 可选 `-bakasu` 包）已实现，待 CI 与真机验证** —— `ack-7.3/` 只保留 DTS/binding/EA8076 面板驱动/u_serial 调试缓冲；BakaSU 在 `third_party/bakasu/` 作为外部 LKM 构建；7.3 KMI 静态门禁缺口按用户决定暂放一边（先推进硬件驱动）；设备当前为原厂 4.14 ROM（`CP2A.260605.016`），刷前备份在 `E:/Cepheus/artifacts/backup-20261226/`。

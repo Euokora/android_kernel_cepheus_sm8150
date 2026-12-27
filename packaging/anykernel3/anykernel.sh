@@ -62,11 +62,24 @@ if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 
-# BakaSU LKM (third_party/bakasu/kernelsu.ko) is intentionally NOT registered
-# here: it keeps unresolved non-exported symbols which must be patched by the
-# KernelSU LKM loader (ksuinit/lkmloader) using /proc/kallsyms before load.
-# Plain first-stage init insmod via modules.load cannot load it without that
-# loader (see memory/discoveries/bakasu-lkm-loader.md).
+# Optional BakaSU LKM (only present in the -bakasu variant zip, which carries
+# $AKHOME/lkmloader and ramdisk/kernelsu.ko).  The original first-stage init
+# is kept as /init.real and /init becomes lkmloader, which resolves
+# kernelsu.ko's undefined non-exported symbols from /proc/kallsyms (SHN_ABS
+# rewrite), calls init_module, then execs /init.real with the original argv.
+# A plain modules.load insmod cannot load kernelsu.ko (see
+# memory/discoveries/bakasu-lkm-loader.md).
+if [ -f "$AKHOME/lkmloader" ] && [ -f "$RAMDISK/kernelsu.ko" ]; then
+  if [ -e "$RAMDISK/init" ] || [ -L "$RAMDISK/init" ]; then
+    if [ ! -e "$RAMDISK/init.real" ] && [ ! -L "$RAMDISK/init.real" ]; then
+      mv "$RAMDISK/init" "$RAMDISK/init.real";
+    fi;
+    cp -f "$AKHOME/lkmloader" "$RAMDISK/init";
+    set_perm 0 0 750 "$RAMDISK/init.real";
+    set_perm 0 0 755 "$RAMDISK/init";
+    set_perm 0 0 644 "$RAMDISK/kernelsu.ko";
+  fi;
+fi;
 
 # Register the in-tree feature modules (WiFi/BT, NFC, LEDs) staged by the
 # workflow.  cepheus-modules.load holds their names in dependency order as

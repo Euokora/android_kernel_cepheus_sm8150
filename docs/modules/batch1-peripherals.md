@@ -71,7 +71,7 @@
    - 任一入口模块解析失败或缺失即 CI 失败。
 3. AnyKernel3 打包：把 `dist/ramdisk_modules/*` 放入 zip 的 `ramdisk/lib/modules/`；打包步骤校验每个 `.ko` 与 `cepheus-modules.load` 都在 zip 内且内容一致。
 4. `anykernel.sh`：刷机时把 `cepheus-modules.load` 中的模块名按顺序追加到 ramdisk `/lib/modules/modules.load`（去重），由 first-stage init 按依赖顺序 insmod。
-5. 既有 `cepheus_touch.ko` 注入逻辑不变。BakaSU `kernelsu.ko` 当前**不注入** ramdisk：它保留未导出符号，需 KernelSU LKM loader（`ksuinit`/`lkmloader`）在加载前改写符号；CI 仅以 `KBUILD_MODPOST_WARN=1` 产出并随 artifact 提供（见 `memory/discoveries/bakasu-lkm-loader.md`）。
+5. 既有 `cepheus_touch.ko` 注入逻辑不变。BakaSU `kernelsu.ko` 保留未导出符号，**禁止**加入 `modules.load`；2026-12-27 新增 BakaSU 侧加载器适配：workflow 构建 `dist/lkmloader`（原创 freestanding C，见 `packaging/lkmloader/`）并额外产出 `cepheus-AnyKernel3-${KVER}-bakasu.zip`（`$AKHOME/lkmloader` + ramdisk 根 `kernelsu.ko`）。`anykernel.sh` 仅在该两文件存在时把 `/init` 备份为 `/init.real`、将 `lkmloader` 装为 `/init`；`lkmloader` 挂载 `/proc`，按 `/proc/kallsyms` 把全部 `SHN_UNDEF` 改写为 `SHN_ABS`+运行时地址，`init_module` `/kernelsu.ko`（参数 `/ksu_config` + `block_modules=`）后 `execve` `/init.real`，任何失败仅写 `/dev/kmsg` 并继续交回 init。普通 zip 仍不含 BakaSU、不改 `/init`。ACK 内核树未改动。
 
 ## 7. 验证状态
 
@@ -79,4 +79,5 @@
 - CI run `51978980141`（提交 `50d473523`）：配置断言、Image/modules/DTB 构建、release/UTS/banner、`dtbs_check`、vendor modules 全部通过；失败在 BakaSU modpost（未导出符号），导致后续打包步骤未执行。已按用户决定调整：模块符号门禁改对照 `out/Module.symvers`，BakaSU 加 `KBUILD_MODPOST_WARN=1` 且不注入 ramdisk。
 - CI run `51992706391`（提交 `9d8aca927`）**全部通过**：BakaSU、模块符号检查（out/Module.symvers）、`scripts/resolve_ramdisk_modules.py` 依赖闭包暂存、AnyKernel3 打包校验与 artifact 上传。产物：`kernel-7.3.6-Euokora-9d8aca927124`（约 129.8 MB）。
 - 卡刷包内已确认包含 `cepheus_touch.ko`、`cepheus-modules.load` 与闭包内建模块（WiFi/BT/NFC/LED），不含 BakaSU `kernelsu.ko`（仅作为 `dist/vendor_modules/kernelsu.ko` artifact）。
-- 真机：未刷机；待用户安排。
+- 2026-12-27：新增 `lkmloader` 与可选 `-bakasu` zip（含 `lkmloader`/`kernelsu.ko`）；本地通过 anykernel.sh/YAML 语法检查，待 CI 构建与真机验证。建议先刷普通包验证批次 1，再单独测试 `-bakasu` 包（BakaSU 在 7.3 的运行时兼容性未知，刷前确认 `E:/Cepheus/artifacts/backup-20261226/` 备份和 `E:/Cepheus/artifacts/backup-20261226/boot-backup-cepheus-20261226.img`）。
+- 真机：待用户安排。

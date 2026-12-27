@@ -287,10 +287,11 @@ jobs:
           log="${RUNNER_TEMP}/bakasu-build.log"
           # KBUILD_MODPOST_WARN=1: BakaSU/KernelSU LKM intentionally keeps
           # undefined non-exported symbols in kernelsu.ko; on-device they are
-          # resolved by the KernelSU LKM loader (ksuinit/lkmloader) via
-          # /proc/kallsyms before load.  Plain insmod cannot load it, so the
-          # module is kept as an artifact only and is NOT registered in the
-          # boot ramdisk modules.load (see memory/discoveries/bakasu-lkm-loader.md).
+          # resolved by our lkmloader /init wrapper (BakaSU-side, see
+          # packaging/lkmloader/README.md) from /proc/kallsyms before load.
+          # Plain insmod cannot load it, so kernelsu.ko is never registered in
+          # modules.load: it only ships in the optional -bakasu AnyKernel3 zip
+          # (the plain zip excludes BakaSU and keeps the original /init).
           if ! make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
               M="${GITHUB_WORKSPACE}/third_party/bakasu" \
               CONFIG_KSU=m CONFIG_KSU_TRACEPOINT_HOOK=y \
@@ -304,6 +305,40 @@ jobs:
           fi
           test -s third_party/bakasu/kernelsu.ko
           echo "BakaSU LKM built out-of-tree: third_party/bakasu/kernelsu.ko"
+
+      - name: Build BakaSU LKM loader (static aarch64)
+        run: |
+          set -euo pipefail
+          # Original freestanding loader (packaging/lkmloader/lkmloader.c,
+          # no libc): it rewrites kernelsu.ko's SHN_UNDEF symbols from
+          # /proc/kallsyms (SHN_ABS + runtime address), calls init_module,
+          # then execs the original /init.real.  This is BakaSU-side only;
+          # the ACK 7.3 kernel tree/baseline is untouched.
+          mkdir -p dist
+          "${CLANG_BIN}/clang" --target=aarch64-linux-gnu -std=gnu11 -O2 \
+            -ffreestanding -fno-builtin -fno-pic -fno-stack-protector \
+            -fno-asynchronous-unwind-tables -fno-unwind-tables \
+            -nostdlib -static -no-pie -fuse-ld=lld \
+            -Wl,-e,_start -Wl,--build-id=none -Wl,-z,noexecstack \
+            -o dist/lkmloader packaging/lkmloader/lkmloader.c
+          test -s dist/lkmloader
+          python3 - <<'PY'
+          import struct
+          p = "dist/lkmloader"
+          d = open(p, "rb").read()
+          assert d[:4] == b"\x7fELF" and d[4] == 2 and d[5] == 1, "not ELF64 LE"
+          et, em = struct.unpack_from("<HH", d, 16)
+          assert et == 2, f"expected ET_EXEC, got {et}"
+          assert em == 183, f"expected EM_AARCH64, got {em}"
+          entry, = struct.unpack_from("<Q", d, 24)
+          phoff, = struct.unpack_from("<Q", d, 32)
+          phentsize, phnum = struct.unpack_from("<HH", d, 54)
+          assert entry != 0
+          for i in range(phnum):
+              ptype, = struct.unpack_from("<I", d, phoff + i * phentsize)
+              assert ptype not in (2, 3), f"unexpected dynamic/interp segment {ptype}"
+          print(f"lkmloader ELF ok: ET_EXEC EM_AARCH64 entry=0x{entry:x} size={len(d)}")
+          PY
 
       - name: Check modules against built kernel exports (Module.symvers)
         run: |
@@ -379,9 +414,9 @@ jobs:
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
           cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
           # BakaSU LKM built out-of-tree from third_party/bakasu.  It keeps
-          # unresolved non-exported symbols and needs the KernelSU LKM loader
-          # (ksuinit/lkmloader), so it is shipped as an artifact only and is
-          # NOT injected into the boot ramdisk / modules.load yet.
+          # unresolved non-exported symbols and needs lkmloader; kernelsu.ko
+          # is never added to the boot ramdisk modules.load.  It ships as an
+          # artifact plus inside the optional -bakasu AnyKernel3 zip.
           if [ -s third_party/bakasu/kernelsu.ko ]; then
             cp third_party/bakasu/kernelsu.ko dist/vendor_modules/
           fi
@@ -402,9 +437,10 @@ jobs:
           cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
-          # BakaSU kernelsu.ko is intentionally not injected: it requires the
-          # KernelSU LKM loader (ksuinit/lkmloader) to resolve non-exported
-          # symbols; plain modules.load insmod would fail.
+          # The plain zip intentionally excludes BakaSU: kernelsu.ko needs
+          # the lkmloader /init wrapper to resolve non-exported symbols (see
+          # memory/discoveries/bakasu-lkm-loader.md).  Only the optional
+          # -bakasu zip below carries lkmloader + kernelsu.ko.
           while IFS= read -r ko; do
             cp "dist/ramdisk_modules/${ko}" "${AK}/ramdisk/lib/modules/"
           done < dist/ramdisk_modules/cepheus-modules.load
@@ -439,8 +475,39 @@ jobs:
           cmp <(unzip -p "${ZIP}" dtb) out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
           cmp <(unzip -p "${ZIP}" ramdisk/lib/modules/cepheus-modules.load) dist/ramdisk_modules/cepheus-modules.load
           unzip -l "${ZIP}" > dist/anykernel3-contents.txt
-          sha256sum "${ZIP}" > dist/SHA256SUMS
+
+          # Optional BakaSU variant: same package plus lkmloader at the zip
+          # root and kernelsu.ko in the ramdisk overlay.  anykernel.sh swaps
+          # /init for lkmloader (saving the original as /init.real) only when
+          # both files are present, so the plain zip above remains a normal
+          # build without root or init replacement.
+          AKS="${RUNNER_TEMP}/anykernel3-bakasu"
+          rm -rf "${AKS}"
+          cp -a "${AK}" "${AKS}"
+          test -s dist/lkmloader
+          test -s third_party/bakasu/kernelsu.ko
+          cp dist/lkmloader "${AKS}/lkmloader"
+          cp third_party/bakasu/kernelsu.ko "${AKS}/ramdisk/kernelsu.ko"
+          ZIPB="dist/cepheus-AnyKernel3-${KVER}-bakasu.zip"
+          rm -f "${ZIPB}"
+          ( cd "${AKS}" && zip -r -9 "${GITHUB_WORKSPACE}/${ZIPB}" * )
+          unzip -Z1 "${ZIPB}" > "${RUNNER_TEMP}/ak3-bakasu-list.txt"
+          for f in anykernel.sh Image dtb lkmloader ramdisk/kernelsu.ko \
+                   ramdisk/lib/modules/cepheus_touch.ko \
+                   ramdisk/lib/modules/cepheus-modules.load; do
+            if ! grep -qxF "${f}" "${RUNNER_TEMP}/ak3-bakasu-list.txt"; then
+              echo "::error title=AK3BakaSUMissingFile::${f} not in ${ZIPB}"
+              exit 1
+            fi
+          done
+          cmp <(unzip -p "${ZIPB}" lkmloader) dist/lkmloader
+          cmp <(unzip -p "${ZIPB}" ramdisk/kernelsu.ko) third_party/bakasu/kernelsu.ko
+          cmp <(unzip -p "${ZIPB}" anykernel.sh) "${AKS}/anykernel.sh"
+          unzip -l "${ZIPB}" > dist/anykernel3-bakasu-contents.txt
+
+          sha256sum "${ZIP}" "${ZIPB}" > dist/SHA256SUMS
           echo "AnyKernel3 zip: ${ZIP} ($(stat -c %s "${ZIP}") bytes)"
+          echo "BakaSU AnyKernel3 zip: ${ZIPB} ($(stat -c %s "${ZIPB}") bytes)"
           cat dist/SHA256SUMS
 
       - name: Write job summary
@@ -451,16 +518,17 @@ jobs:
             echo "- kernel release: \`${KVER}\`"
             echo "- kernel.release: \`$(cat out/include/config/kernel.release)\`"
             if [ -s third_party/bakasu/kernelsu.ko ]; then
-              echo "- BakaSU: out-of-tree LKM \`third_party/bakasu/kernelsu.ko\` built with \`KBUILD_MODPOST_WARN=1\`; **not injected into boot ramdisk** (needs KernelSU LKM loader/ksuinit; see \`memory/discoveries/bakasu-lkm-loader.md\`), shipped as artifact only"
+              echo "- BakaSU: out-of-tree LKM \`third_party/bakasu/kernelsu.ko\` built with \`KBUILD_MODPOST_WARN=1\`; loaded only in the optional \`-bakasu\` zip via \`lkmloader\` /init wrapper (rewrites undefined symbols from /proc/kallsyms, then execs /init.real); never added to \`modules.load\`"
             else
-              echo "- BakaSU: LKM build did not produce \`kernelsu.ko\` (not injected)"
+              echo "- BakaSU: LKM build did not produce \`kernelsu.ko\`"
             fi
+            echo "- lkmloader: \`dist/lkmloader\` (static aarch64 ET_EXEC, original freestanding C; see \`packaging/lkmloader/README.md\`)"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
             echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
             echo "- in-tree ramdisk modules: \`$(paste -sd' ' dist/ramdisk_modules/cepheus-modules.load)\` (WiFi/BT, NFC, LEDs; dependency-ordered)"
             echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
-            echo "- flashable zip: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` and the in-tree feature modules into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`; BakaSU not included in zip)"
+            echo "- flashable zips: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` and the in-tree feature modules into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`; no BakaSU, original /init kept) and \`cepheus-AnyKernel3-${KVER}-bakasu.zip\` (same + BakaSU LKM \`kernelsu.ko\` + \`lkmloader\` as /init with /init.real fallback)"
             echo "- ccache: \`$(ccache -s 2>/dev/null | grep -m1 -i 'cache hit rate' || echo unavailable)\`"
           } >> "${GITHUB_STEP_SUMMARY}"
 

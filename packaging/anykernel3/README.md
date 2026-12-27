@@ -20,13 +20,20 @@ dependency-ordered `cepheus-modules.load` list.
   the ROM ramdisk and boot command line).  It also appends `console=ttyGS0`
   via `patch_cmdline` so the built-in USB serial gadget (`g_serial`, CDC ACM)
   exposes kernel logs on the PC (`/dev/ttyACM*`).
-- BakaSU LKM (`third_party/bakasu/kernelsu.ko`) is intentionally **not**
-  injected into the ramdisk / `modules.load`: it keeps unresolved non-exported
-  symbols, which must be patched by the KernelSU LKM loader
-  (`ksuinit`/`lkmloader`) via `/proc/kallsyms` before load; plain first-stage
-  init `insmod` cannot load it.  The workflow still builds it (with
-  `KBUILD_MODPOST_WARN=1`) and ships it as a separate artifact only.  See
-  `memory/discoveries/bakasu-lkm-loader.md`.
+- Two flashable zips are produced by the workflow:
+  - `cepheus-AnyKernel3-<KVER>.zip` — hardware modules only; the ROM's
+    original `/init` is preserved and BakaSU is not included.
+  - `cepheus-AnyKernel3-<KVER>-bakasu.zip` — same package plus `lkmloader`
+    at the zip root and `kernelsu.ko` in the ramdisk overlay.  When both are
+    present, `anykernel.sh` saves `/init` as `/init.real` and installs
+    `lkmloader` as `/init`.  `lkmloader` (original freestanding C in
+    `packaging/lkmloader/`) mounts `/proc`, rewrites `kernelsu.ko`'s
+    `SHN_UNDEF` symbols from `/proc/kallsyms` to `SHN_ABS` + runtime address,
+    calls `init_module` with `/ksu_config` + `block_modules=`, then unmounts
+    `/proc` and `execve`s `/init.real`.  Every failure is logged to
+    `/dev/kmsg` and still hands off to the real init.  `kernelsu.ko` is
+    never registered in `modules.load` (plain insmod cannot resolve its
+    non-exported symbols).  See `memory/discoveries/bakasu-lkm-loader.md`.
 - Optional upstream tools not used on this legacy boot-only target
   (`fec`, `httools_static`, `lptools_static`, `magiskpolicy`,
   `snapshotupdater_static`) are intentionally not bundled.
