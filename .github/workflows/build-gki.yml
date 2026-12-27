@@ -450,10 +450,12 @@ jobs:
           cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
-          # The plain zip intentionally excludes BakaSU: kernelsu.ko needs
-          # the lkmloader /init wrapper to resolve non-exported symbols (see
-          # memory/discoveries/bakasu-lkm-loader.md).  Only the optional
-          # -bakasu zip below carries lkmloader + kernelsu.ko.
+          # lkmloader is included in both variants as the /init wrapper:
+          # it prepares /dev/block/by-name/* symlinks before first-stage mount
+          # (ACK 7.3 UFS probe can race with init's ueventd cold boot).
+          # The plain zip intentionally excludes BakaSU kernelsu.ko.
+          test -s dist/lkmloader
+          cp dist/lkmloader "${AK}/lkmloader"
           while IFS= read -r ko; do
             cp "dist/ramdisk_modules/${ko}" "${AK}/ramdisk/lib/modules/"
           done < dist/ramdisk_modules/cepheus-modules.load
@@ -466,7 +468,7 @@ jobs:
           rm -f "${ZIP}"
           ( cd "${AK}" && zip -r -9 "${GITHUB_WORKSPACE}/${ZIP}" * )
           unzip -Z1 "${ZIP}" > "${RUNNER_TEMP}/ak3-list.txt"
-          for f in anykernel.sh Image dtb \
+          for f in anykernel.sh Image dtb lkmloader \
                    ramdisk/lib/modules/cepheus_touch.ko \
                    ramdisk/lib/modules/cepheus-modules.load \
                    META-INF/com/google/android/update-binary \
@@ -486,14 +488,15 @@ jobs:
           done < dist/ramdisk_modules/cepheus-modules.load
           cmp <(unzip -p "${ZIP}" Image) out/arch/arm64/boot/Image
           cmp <(unzip -p "${ZIP}" dtb) out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb
+          cmp <(unzip -p "${ZIP}" lkmloader) dist/lkmloader
           cmp <(unzip -p "${ZIP}" ramdisk/lib/modules/cepheus-modules.load) dist/ramdisk_modules/cepheus-modules.load
           unzip -l "${ZIP}" > dist/anykernel3-contents.txt
 
-          # Optional BakaSU variant: same package plus lkmloader at the zip
-          # root and kernelsu.ko in the ramdisk overlay.  anykernel.sh swaps
-          # /init for lkmloader (saving the original as /init.real) only when
-          # both files are present, so the plain zip above remains a normal
-          # build without root or init replacement.
+          # Optional BakaSU variant: same package plus kernelsu.ko in the
+          # ramdisk overlay (lkmloader is already present in the plain zip).
+          # anykernel.sh swaps /init for lkmloader (saving the original as
+          # /init.real) in both variants; kernelsu.ko is loaded only when
+          # present, so the plain zip stays hardware-only without root.
           AKS="${RUNNER_TEMP}/anykernel3-bakasu"
           rm -rf "${AKS}"
           cp -a "${AK}" "${AKS}"

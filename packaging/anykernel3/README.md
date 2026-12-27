@@ -21,19 +21,23 @@ dependency-ordered `cepheus-modules.load` list.
   via `patch_cmdline` so the built-in USB serial gadget (`g_serial`, CDC ACM)
   exposes kernel logs on the PC (`/dev/ttyACM*`).
 - Two flashable zips are produced by the workflow:
-  - `cepheus-AnyKernel3-<KVER>.zip` — hardware modules only; the ROM's
-    original `/init` is preserved and BakaSU is not included.
-  - `cepheus-AnyKernel3-<KVER>-bakasu.zip` — same package plus `lkmloader`
-    at the zip root and `kernelsu.ko` in the ramdisk overlay.  When both are
-    present, `anykernel.sh` saves `/init` as `/init.real` and installs
-    `lkmloader` as `/init`.  `lkmloader` (original freestanding C in
-    `packaging/lkmloader/`) mounts `/proc`, rewrites `kernelsu.ko`'s
-    `SHN_UNDEF` symbols from `/proc/kallsyms` to `SHN_ABS` + runtime address,
-    calls `init_module` with `/ksu_config` + `block_modules=`, then unmounts
-    `/proc` and `execve`s `/init.real`.  Every failure is logged to
-    `/dev/kmsg` and still hands off to the real init.  `kernelsu.ko` is
-    never registered in `modules.load` (plain insmod cannot resolve its
-    non-exported symbols).  See `memory/discoveries/bakasu-lkm-loader.md`.
+  - `cepheus-AnyKernel3-<KVER>.zip` — hardware modules only, no BakaSU.
+  - `cepheus-AnyKernel3-<KVER>-bakasu.zip` — same package plus `kernelsu.ko`
+    in the ramdisk overlay.
+- Both zips carry `lkmloader` (original freestanding C static aarch64 in
+  `packaging/lkmloader/`).  `anykernel.sh` saves `/init` as `/init.real` and
+  installs `lkmloader` as `/init` (idempotent).  Before handing off,
+  `lkmloader` creates `/dev/block/by-name/*` symlinks from `/sys/class/block`
+  uevents and waits for `PARTNAME=system` (ACK 7.3 UFS probe can finish only
+  ~100 ms before `/init`, otherwise first-stage mount fails).  In the
+  `-bakasu` zip it also mounts `/proc`, rewrites `kernelsu.ko`'s `SHN_UNDEF`
+  symbols from `/proc/kallsyms` to `SHN_ABS` + runtime address, calls
+  `init_module` with `/ksu_config` + `block_modules=`, then unmounts `/proc`
+  and `execve`s `/init.real`.  Every failure is logged to `/dev/kmsg` and
+  still hands off to the real init.  `kernelsu.ko` is never registered in
+  `modules.load` (plain insmod cannot resolve its non-exported symbols).
+  See `memory/discoveries/bakasu-lkm-loader.md` and
+  `memory/discoveries/ack73-early-hang-ramoops.md`.
 - Optional upstream tools not used on this legacy boot-only target
   (`fec`, `httools_static`, `lptools_static`, `magiskpolicy`,
   `snapshotupdater_static`) are intentionally not bundled.

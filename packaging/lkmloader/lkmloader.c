@@ -1,6 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
- * lkmloader - minimal first-stage init wrapper for the BakaSU/KernelSU LKM.
+ * lkmloader - minimal first-stage init wrapper for cepheus ACK 7.3.
+ *
+ * It also prepares /dev/block/by-name/* symlinks from /sys/class/block
+ * uevents before exec'ing the real init, because ACK 7.3's UFS link startup
+ * can finish only ~100 ms before /init and Android's first-stage mount races
+ * with GPT partition scanning.
  *
  * BakaSU's kernelsu.ko deliberately keeps SHN_UNDEF references to kernel
  * symbols that are not exported (EXPORT_SYMBOL) by the ACK 7.3 baseline, so a
@@ -39,13 +44,16 @@ typedef long s64;
 #define NR_SYMLINKAT 36
 #define NR_UMOUNT2 39
 #define NR_MOUNT 40
+#define NR_FACCESSAT 48
 #define NR_OPENAT 56
 #define NR_CLOSE 57
+#define NR_GETDENTS64 61
 #define NR_LSEEK 62
 #define NR_READ 63
 #define NR_WRITE 64
 #define NR_INIT_MODULE 105
 #define NR_EXIT_GROUP 94
+#define NR_NANOSLEEP 101
 #define NR_SCHED_YIELD 124
 #define NR_MUNMAP 215
 #define NR_EXECVE 221
@@ -54,6 +62,8 @@ typedef long s64;
 #define AT_FDCWD (-100L)
 #define O_RDONLY 0
 #define O_WRONLY 1
+#define O_DIRECTORY (1 << 16)
+#define F_OK 0
 #define SEEK_SET 0
 #define SEEK_END 2
 #define PROT_RW 3 /* PROT_READ | PROT_WRITE */
@@ -169,6 +179,23 @@ static long ksys_sched_yield(void)
     return sc6(NR_SCHED_YIELD, 0, 0, 0, 0, 0, 0);
 }
 
+static long ksys_faccessat(long dfd, const char *path, long mode)
+{
+    return sc6(NR_FACCESSAT, dfd, (long)path, mode, 0, 0, 0);
+}
+
+static long ksys_getdents64(long fd, void *buf, long len)
+{
+    return sc6(NR_GETDENTS64, fd, (long)buf, len, 0, 0, 0);
+}
+
+static long ksys_nanosleep(long sec, long nsec)
+{
+    /* struct timespec on aarch64: two longs */
+    long req[2] = { sec, nsec };
+    return sc6(NR_NANOSLEEP, (long)req, 0, 0, 0, 0, 0);
+}
+
 /* ---- tiny string/log helpers (no libc) ---- */
 
 static long my_strlen(const char *s)
@@ -186,6 +213,17 @@ static int my_streq_prefix_len(const char *a, const u8 *b, long len)
             return 0;
     }
     return a[len] == '\0';
+}
+
+static int my_streq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (*a != *b)
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
 }
 
 static char *buf_put(char *p, const char *s)
@@ -738,6 +776,133 @@ static void load_kernelsu(void)
         klog("kernelsu.ko loaded");
 }
 
+/* ---- first-stage /dev/block/by-name symlink preparation ---- */
+
+struct linux_dirent64 {
+    u64 d_ino;
+    s64 d_off;
+    u16 d_reclen;
+    u8 d_type;
+    char d_name[];
+};
+
+static u8 g_dent_buf[8192];
+static u8 g_uevent[1024];
+static char g_path[256];
+static char g_link[256];
+static char g_target[256];
+
+/* Extract "KEY=value" from a NUL-terminated uevent buffer; returns pointer to
+ * value (NUL-terminated in place) or 0. */
+static char *uevent_value(char *buf, const char *key)
+{
+    long klen = my_strlen(key);
+    for (char *p = buf; *p; ) {
+        char *e = p;
+        while (*e && *e != '\n')
+            e++;
+        if (*e == '\n')
+            *e = '\0';
+        if (my_strlen(p) >= klen + 1) {
+            int match = 1;
+            for (long i = 0; i < klen; i++) {
+                if (p[i] != key[i]) {
+                    match = 0;
+                    break;
+                }
+            }
+            if (match && p[klen] == '=')
+                return p + klen + 1;
+        }
+        p = e + 1;
+    }
+    return 0;
+}
+
+/*
+ * On cepheus with ACK 7.3, UFS link startup can finish only ~100 ms before
+ * the kernel invokes /init.  Android's first-stage init starts ueventd cold
+ * boot and immediately calls realpath("/dev/block/by-name/system"); if the
+ * last GPT partitions have not been scanned yet, init aborts with
+ * "Failed to create devices required for first stage mount" and reboots to
+ * recovery.  Scan /sys/class/block directly and create the by-name symlinks
+ * before handing off, waiting up to 15 s for PARTNAME=system.
+ */
+static void ensure_byname(void)
+{
+    ksys_mkdirat(AT_FDCWD, "/dev/block/by-name", 0755);
+
+    for (int round = 0; round < 150; round++) {
+        long dfd = ksys_openat(AT_FDCWD, "/sys/class/block",
+                               O_RDONLY | O_DIRECTORY, 0);
+        if (dfd < 0) {
+            ksys_nanosleep(0, 100000000L);
+            continue;
+        }
+        int found_system = 0;
+        for (;;) {
+            long n = ksys_getdents64(dfd, g_dent_buf, (long)sizeof(g_dent_buf));
+            if (n <= 0)
+                break;
+            for (long off = 0; off < n; ) {
+                struct linux_dirent64 *d =
+                    (struct linux_dirent64 *)(g_dent_buf + off);
+                off += d->d_reclen;
+                const char *name = d->d_name;
+                if (name[0] == '.' &&
+                    (name[1] == '\0' || (name[1] == '.' && name[2] == '\0')))
+                    continue;
+                char *p = g_path, *end = g_path + sizeof(g_path) - 32;
+                p = buf_put(p, "/sys/class/block/");
+                for (const char *s = name; *s && p < end; )
+                    *p++ = *s++;
+                p = buf_put(p, "/uevent");
+                *p = '\0';
+
+                long ufd = ksys_openat(AT_FDCWD, g_path, O_RDONLY, 0);
+                if (ufd < 0)
+                    continue;
+                long ulen = ksys_read(ufd, g_uevent, (long)sizeof(g_uevent) - 1);
+                ksys_close(ufd);
+                if (ulen <= 0)
+                    continue;
+                g_uevent[ulen] = '\0';
+
+                char *part = uevent_value((char *)g_uevent, "PARTNAME=");
+                char *dev = uevent_value((char *)g_uevent, "DEVNAME=");
+                if (!part || !*part || !dev || !*dev)
+                    continue;
+
+                p = g_link;
+                end = g_link + sizeof(g_link) - 32;
+                p = buf_put(p, "/dev/block/by-name/");
+                for (char *s = part; *s && p < end; )
+                    *p++ = *s++;
+                *p = '\0';
+                if (ksys_faccessat(AT_FDCWD, g_link, F_OK) < 0) {
+                    p = g_target;
+                    p = buf_put(p, "/dev/block/");
+                    for (char *s = dev; *s && p < g_target + sizeof(g_target) - 1; )
+                        *p++ = *s++;
+                    *p = '\0';
+                    ksys_symlinkat(g_target, AT_FDCWD, g_link);
+                }
+                if (my_streq(part, "system"))
+                    found_system = 1;
+            }
+            if (n < (long)sizeof(g_dent_buf))
+                break;
+        }
+        ksys_close(dfd);
+        if (found_system) {
+            klog("by-name symlinks ready");
+            return;
+        }
+        ksys_nanosleep(0, 100000000L);
+    }
+    klog("by-name system not found after 15s");
+}
+
 /* ---- hand-off to the real first-stage init ---- */
 
 static void handoff(char *const *argv, char *const *envp)
@@ -777,6 +942,8 @@ void lkmloader_main(const u64 *sp)
 
     kmsg_setup();
     klog("start");
+
+    ensure_byname();
 
     ksys_mkdirat(AT_FDCWD, "/proc", 0755);
     long mret = ksys_mount("proc", "/proc", "proc", 0, 0);

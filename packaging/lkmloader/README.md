@@ -1,11 +1,20 @@
-# lkmloader — BakaSU LKM first-stage loader for cepheus
+# lkmloader — first-stage init wrapper for cepheus ACK 7.3
 
 `lkmloader.c` is an original, freestanding (no libc) static aarch64 binary
 built by `.github/workflows/build-gki.yml` with the AOSP prebuilt clang/lld.
-It is the BakaSU-side piece that lets `kernelsu.ko` load on the clean ACK 7.3
-LTS baseline without exporting non-KMI symbols from the kernel.
+It runs as `/init` in both AnyKernel3 variants (with `/init.real` holding the
+ROM's original first-stage init).  It has two roles:
 
-## Why it is needed
+1. **First-stage `/dev/block/by-name/*` preparation (both zips)**: walks
+   `/sys/class/block/*/uevent` and creates `/dev/block/by-name/<PARTNAME>`
+   symlinks, waiting up to 15 s for `PARTNAME=system`.  ACK 7.3's UFS link
+   startup can finish only ~100 ms before `/init`, so Android's first-stage
+   mount otherwise races with GPT partition scanning and aborts with
+   `realpath failed: /dev/block/by-name/system`.
+2. **BakaSU LKM loading (`-bakasu` zip only)**: lets `kernelsu.ko` load on the
+   clean ACK 7.3 LTS baseline without exporting non-KMI symbols from the kernel.
+
+## Why the BakaSU loader is needed
 
 BakaSU's `kernelsu.ko` (like upstream KernelSU LKM mode) intentionally keeps
 `SHN_UNDEF` references to kernel symbols that ACK 7.3 does not export
@@ -27,8 +36,8 @@ BakaSU's own `userspace/ksuinit` does:
 
 Any error is logged to `/dev/kmsg` with the `lkmloader:` prefix and never
 blocks the hand-off to the real init. No kernel tree/baseline changes are
-involved; `packaging/anykernel3/anykernel.sh` only performs the `/init`
-swap when the optional zip contains both `lkmloader` and `kernelsu.ko`.
+involved; `packaging/anykernel3/anykernel.sh` performs the `/init` swap
+(idempotently) and `kernelsu.ko` is loaded only when present in the ramdisk.
 
 ## License / provenance
 

@@ -62,14 +62,17 @@ if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 
-# Optional BakaSU LKM (only present in the -bakasu variant zip, which carries
-# $AKHOME/lkmloader and ramdisk/kernelsu.ko).  The original first-stage init
-# is kept as /init.real and /init becomes lkmloader, which resolves
-# kernelsu.ko's undefined non-exported symbols from /proc/kallsyms (SHN_ABS
-# rewrite), calls init_module, then execs /init.real with the original argv.
-# A plain modules.load insmod cannot load kernelsu.ko (see
-# memory/discoveries/bakasu-lkm-loader.md).
-if [ -f "$AKHOME/lkmloader" ] && [ -f "$RAMDISK/kernelsu.ko" ]; then
+# First-stage init wrapper ($AKHOME/lkmloader, static aarch64):
+#  - creates /dev/block/by-name/* symlinks from /sys/class/block uevents and
+#    waits for PARTNAME=system (ACK 7.3 UFS probe can finish ~100 ms before
+#    /init, otherwise Android's first-stage mount fails with
+#    "realpath failed: /dev/block/by-name/system");
+#  - in the optional -bakasu variant (ramdisk/kernelsu.ko also present),
+#    resolves kernelsu.ko's undefined non-exported symbols from
+#    /proc/kallsyms (SHN_ABS rewrite) and calls init_module;
+#  - then execs /init.real (original first-stage init) with the original argv.
+# Idempotent: an existing /init.real is preserved.
+if [ -f "$AKHOME/lkmloader" ]; then
   if [ -e "$RAMDISK/init" ] || [ -L "$RAMDISK/init" ]; then
     if [ ! -e "$RAMDISK/init.real" ] && [ ! -L "$RAMDISK/init.real" ]; then
       mv "$RAMDISK/init" "$RAMDISK/init.real";
@@ -77,7 +80,9 @@ if [ -f "$AKHOME/lkmloader" ] && [ -f "$RAMDISK/kernelsu.ko" ]; then
     cp -f "$AKHOME/lkmloader" "$RAMDISK/init";
     set_perm 0 0 750 "$RAMDISK/init.real";
     set_perm 0 0 755 "$RAMDISK/init";
-    set_perm 0 0 644 "$RAMDISK/kernelsu.ko";
+    if [ -f "$RAMDISK/kernelsu.ko" ]; then
+      set_perm 0 0 644 "$RAMDISK/kernelsu.ko";
+    fi;
   fi;
 fi;
 
