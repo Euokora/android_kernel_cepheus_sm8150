@@ -335,6 +335,8 @@ msm_gem_vma_map(struct drm_gpuva *vma, int prot, struct sg_table *sgt)
 	if (!vm->managed)
 		mutex_unlock(&vm->mmu_lock);
 
+	pr_info("cep7dbg vma map iova=%08llx range=%08llx sgt=%d ret=%d\n",
+		vma->va.addr, vma->va.range, sgt ? sgt->nents : -1, ret);
 	if (ret)
 		msm_vma->mapped = false;
 
