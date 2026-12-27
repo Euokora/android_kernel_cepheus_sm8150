@@ -61,7 +61,9 @@ typedef long s64;
 #define AT_FDCWD (-100L)
 #define O_RDONLY 0
 #define O_WRONLY 1
-#define O_DIRECTORY (1 << 16)
+/* arch/arm64/include/uapi/asm/fcntl.h: O_DIRECTORY is (1 << 14) on arm64,
+ * not the asm-generic (1 << 16) value. */
+#define O_DIRECTORY (1 << 14)
 #define SEEK_SET 0
 #define SEEK_END 2
 #define PROT_RW 3 /* PROT_READ | PROT_WRITE */
