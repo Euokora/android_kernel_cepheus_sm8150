@@ -872,7 +872,7 @@ static void wait_for_ufs_partitions(void)
                     if (ulen <= 0)
                         continue;
                     g_uevent[ulen] = '\0';
-                    char *part = uevent_value((char *)g_uevent, "PARTNAME=");
+                    char *part = uevent_value((char *)g_uevent, "PARTNAME");
                     if (part && round == 0 && shown < 8) {
                         klog_str("  PARTNAME=", part);
                         shown++;
