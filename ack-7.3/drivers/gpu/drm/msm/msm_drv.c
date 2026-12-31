@@ -972,28 +972,6 @@ static bool prefer_mdp5 = true;
 MODULE_PARM_DESC(prefer_mdp5, "Select whether MDP5 or DPU driver should be preferred");
 module_param(prefer_mdp5, bool, 0444);
 
-/*
- * cep7 debug knob: comma-free hex/dec mask parsed from the kernel cmdline
- * ("cep7skip=<n>") to skip selected steps of the display bring-up on the
- * fly without rebuilding the kernel.
- *   bit0 (1):  skip msm_mdss_enable() body entirely (clocks/icc/UBWC)
- *   bit1 (2):  skip the UBWC_STATIC/CTRL_2/PREDICTION_MODE writes only
- *   bit2 (4):  skip the pm_runtime_resume_and_get() in dpu_kms_hw_init()
- *   bit3 (8):  skip dpu_runtime_resume() body (clocks/vbif/encoder restore)
- *   bit4 (16): skip _dpu_kms_mmu_init() (display IOMMU domain creation)
- *   bit5 (32): skip dpu_vbif_init_memtypes()
- */
-unsigned int cep7_skip_mask;
-static int __init cep7_skip_setup(char *str)
-{
-	unsigned int v = 0;
-
-	if (!kstrtouint(str, 0, &v))
-		cep7_skip_mask = v;
-	return 0;
-}
-early_param("cep7skip", cep7_skip_setup);
-
 /* list all platforms that have been migrated from mdp5 to dpu driver */
 static const char *const msm_mdp5_dpu_migrated[] = {
 	/* there never was qcom,msm8998-mdp5 */
@@ -1028,6 +1006,28 @@ bool msm_disp_drv_should_bind(struct device *dev, bool dpu_driver)
 	return prefer_mdp5 ? !dpu_driver : dpu_driver;
 }
 #endif
+
+/*
+ * cep7 debug knob: comma-free hex/dec mask parsed from the kernel cmdline
+ * ("cep7skip=<n>") to skip selected steps of the display bring-up on the
+ * fly without rebuilding the kernel.
+ *   bit0 (1):  skip msm_mdss_enable() body entirely (clocks/icc/UBWC)
+ *   bit1 (2):  skip the UBWC_STATIC/CTRL_2/PREDICTION_MODE writes only
+ *   bit2 (4):  skip the pm_runtime_resume_and_get() in dpu_kms_hw_init()
+ *   bit3 (8):  skip dpu_runtime_resume() body (clocks/vbif/encoder restore)
+ *   bit4 (16): skip _dpu_kms_mmu_init() (display IOMMU domain creation)
+ *   bit5 (32): skip dpu_vbif_init_memtypes()
+ */
+unsigned int cep7_skip_mask;
+static int __init cep7_skip_setup(char *str)
+{
+	unsigned int v = 0;
+
+	if (!kstrtouint(str, 0, &v))
+		cep7_skip_mask = v;
+	return 0;
+}
+early_param("cep7skip", cep7_skip_setup);
 
 /*
  * We don't know what's the best binding to link the gpu with the drm device.

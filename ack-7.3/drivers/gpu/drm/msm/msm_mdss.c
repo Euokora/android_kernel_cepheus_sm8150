@@ -13,6 +13,7 @@
 #include <linux/irqchip/chained_irq.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/printk.h>
 #include <linux/pm_runtime.h>
 #include <linux/reset.h>
 
@@ -501,7 +502,12 @@ static int mdss_probe(struct platform_device *pdev)
 		struct device_node *child;
 		const char *model = NULL;
 
-		of_property_read_string(of_find_node_by_path("/"), "model", &model);
+		{
+			struct device_node *root = of_find_node_by_path("/");
+
+			of_property_read_string(root, "model", &model);
+			of_node_put(root);
+		}
 		pr_info("cep7dbg mdss_probe model=%s\n", model ? model : "(none)");
 		for_each_child_of_node(dev->of_node, child) {
 			const char *st = NULL;
