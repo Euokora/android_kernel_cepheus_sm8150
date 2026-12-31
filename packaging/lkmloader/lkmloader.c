@@ -221,6 +221,21 @@ static int my_streq(const char *a, const char *b)
     return *a == *b;
 }
 
+static int my_contains(const char *hay, const char *needle)
+{
+    long nlen = my_strlen(needle);
+    if (!nlen)
+        return 1;
+    for (; *hay; hay++) {
+        long i = 0;
+        while (i < nlen && hay[i] == needle[i])
+            i++;
+        if (i == nlen)
+            return 1;
+    }
+    return 0;
+}
+
 static char *buf_put(char *p, const char *s)
 {
     while (*s)
@@ -947,6 +962,18 @@ void lkmloader_main(const u64 *sp)
     int proc_mounted = (mret == 0);
     if (!proc_mounted)
         klog_val("mount /proc failed errno=", -mret);
+
+    /* Debug hook for bring-up: keep the kernel alive and the USB serial
+     * console enumerated instead of handing off to init (which may reboot
+     * in a loop).  Enabled only when the kernel cmdline contains cep7_hold.
+     */
+    static char g_cmdline[1024];
+    long cl = read_small_file("/proc/cmdline", g_cmdline, (long)sizeof(g_cmdline));
+    if (cl > 0 && my_contains(g_cmdline, "cep7_hold")) {
+        klog("cep7_hold: skipping handoff and idling");
+        for (;;)
+            ksys_nanosleep(0, 500000000L);
+    }
 
     load_kernelsu();
 
