@@ -27,6 +27,7 @@ struct samsung_ea8076_f1mp {
 	struct gpio_desc *reset_gpio;
 	struct delayed_work display_on_work;
 	bool display_on_pending;
+	bool cont_splash;	/* bootloader left the panel initialised and on */
 	bool prepared;
 };
 
@@ -36,12 +37,45 @@ struct samsung_ea8076_f1mp *to_samsung_ea8076_f1mp(struct drm_panel *panel)
 	return container_of(panel, struct samsung_ea8076_f1mp, panel);
 }
 
+/* Reset line is GPIO_ACTIVE_LOW: logical 1 asserts hardware reset. */
 static void samsung_ea8076_f1mp_reset(struct samsung_ea8076_f1mp *ctx)
 {
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+	gpiod_direction_output(ctx->reset_gpio, 1);
 	usleep_range(1000, 2000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(10000, 11000);
+}
+
+static int samsung_ea8076_f1mp_set_default_brightness(struct samsung_ea8076_f1mp *ctx)
+{
+	u16 brightness = 1024;
+
+	if (ctx->panel.backlight)
+		brightness = ctx->panel.backlight->props.brightness;
+
+	return mipi_dsi_dcs_set_display_brightness_large(ctx->dsi, brightness);
+}
+
+/*
+ * Read the panel's DCS power mode.  Returns the power mode byte on success
+ * (bit 3 set means sleep-out) or a negative error code if the panel did not
+ * answer.  Used to detect that the bootloader already brought the panel up
+ * (continuous splash) so we can keep that state instead of resetting it.
+ */
+static int samsung_ea8076_f1mp_read_power_mode(struct samsung_ea8076_f1mp *ctx)
+{
+	u8 val = 0;
+	int ret, i;
+
+	for (i = 0; i < 3; i++) {
+		ret = mipi_dsi_dcs_read(ctx->dsi, MIPI_DCS_GET_POWER_MODE,
+					&val, 1);
+		if (ret == 1)
+			return val;
+		usleep_range(10000, 11000);
+	}
+
+	return ret < 0 ? ret : -EIO;
 }
 
 static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
@@ -175,6 +209,15 @@ static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 
 	/*
+	 * Continuous splash: the panel is already display-on (bootloader
+	 * state) and keeps emitting TE, so the DPU can push the first frame
+	 * straight into the panel GRAM, replacing the boot logo.  Do not
+	 * blank/re-light the panel.
+	 */
+	if (ctx->cont_splash)
+		return 0;
+
+	/*
 	 * .enable() runs from drm_atomic_helper_commit_modeset_enables(), i.e.
 	 * *before* MSM's flush_commit()/dpu_crtc_commit_kickoff() hands the
 	 * first frame to the DSI interface.  Sending Display On (DCS 0x29)
@@ -231,7 +274,7 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 {
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 	struct device *dev = &ctx->dsi->dev;
-	int ret;
+	int ret, power_mode;
 
 	if (ctx->prepared)
 		return 0;
@@ -241,6 +284,29 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
 		return ret;
 	}
+
+	/*
+	 * Continuous splash: the bootloader leaves the panel initialised,
+	 * display-on and showing the boot logo.  If the panel still answers
+	 * with sleep-out set, keep that state: do not toggle reset, do not
+	 * re-run the init sequence and do not blank the panel.  A hard reset
+	 * in the middle of an active display is what makes the DDIC flash a
+	 * frame of uninitialised GRAM (the grey/stripe flash).  The first
+	 * DPU frame will overwrite the boot logo in GRAM directly.
+	 */
+	power_mode = samsung_ea8076_f1mp_read_power_mode(ctx);
+	if (power_mode >= 0 && (power_mode & 0x08)) {
+		dev_info(dev, "panel already on (power mode 0x%02x), continuous splash takeover\n",
+			 power_mode);
+		ctx->cont_splash = true;
+		samsung_ea8076_f1mp_set_default_brightness(ctx);
+		ctx->prepared = true;
+		return 0;
+	}
+
+	dev_info(dev, "panel not initialised (power mode %d), full reset+init\n",
+		 power_mode);
+	ctx->cont_splash = false;
 
 	samsung_ea8076_f1mp_reset(ctx);
 
@@ -269,9 +335,10 @@ static int samsung_ea8076_f1mp_unprepare(struct drm_panel *panel)
 	if (ret < 0)
 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
 
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+	gpiod_direction_output(ctx->reset_gpio, 1);
 	regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 
+	ctx->cont_splash = false;
 	ctx->prepared = false;
 	return 0;
 }
@@ -378,7 +445,14 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 	if (ret < 0)
 		return dev_err_probe(dev, ret, "Failed to get regulators\n");
 
-	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	/*
+	 * Request the reset line without changing it: the bootloader leaves
+	 * the panel initialised and display-on, and driving the line at
+	 * probe time would hard-reset the DDIC while it is still scanning
+	 * out the boot logo.  Reset is only asserted in .prepare() when the
+	 * panel is not already running (see continuous splash path).
+	 */
+	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_ASIS);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 				     "Failed to get reset-gpios\n");
