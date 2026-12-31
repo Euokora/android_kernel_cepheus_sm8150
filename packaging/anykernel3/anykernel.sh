@@ -55,6 +55,15 @@ patch_cmdline "console=ttyGS0" "console=ttyGS0";
 # explicitly even when ttyMSM0/ttyGS0 are present.
 patch_cmdline "console=drm_log" "console=drm_log";
 
+# The bootloader leaves the MDSS/DPU/DSI clocks running.  Without this flag
+# late_initcall clk_disable_unused() races with drm_log's first atomic commit
+# (which runs from the printk console thread as soon as drm_log is enabled)
+# and tries to gate display clocks that are still driving the old scanout,
+# producing "disp_cc_mdss_* status stuck at 'on'" WARN stacks that flood the
+# serial console for seconds.  Keep the clocks alone; the real DPU/DSI drivers
+# manage them through runtime PM once the display is taken over.
+patch_cmdline "clk_ignore_unused" "clk_ignore_unused";
+
 # Register the GKI-compatible cepheus touch vendor module for first-stage
 # init loading from the boot ramdisk (/lib/modules/modules.load).
 if [ -f "$RAMDISK/lib/modules/cepheus_touch.ko" ]; then
