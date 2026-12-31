@@ -1279,7 +1279,16 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 
 	dpu_vbif_init_memtypes(dpu_kms);
 
-	pm_runtime_put_sync(&dpu_kms->pdev->dev);
+	/*
+	 * Keep the DPU powered and clocked after probe (do not put the
+	 * runtime PM reference taken above).  The bootloader leaves the
+	 * display pipeline running to keep showing its splash; releasing the
+	 * reference here would runtime-suspend the DPU and gate the MDP/AHB/
+	 * VSYNC clocks mid-frame, corrupting the frame being written into the
+	 * panel GRAM (visible as a grey/stripe flash before the kernel log
+	 * appears).  The reference is intentionally held until the first
+	 * kernel commit has taken the pipeline over.
+	 */
 
 	return 0;
 
@@ -1297,15 +1306,16 @@ static int dpu_kms_init(struct drm_device *ddev)
 	struct device *dev = ddev->dev;
 	struct platform_device *pdev = to_platform_device(dev);
 	struct dpu_kms *dpu_kms = to_dpu_kms(priv->kms);
-	struct dev_pm_opp *opp;
 	int ret = 0;
-	unsigned long max_freq = ULONG_MAX;
 
-	opp = dev_pm_opp_find_freq_floor(dev, &max_freq);
-	if (!IS_ERR(opp))
-		dev_pm_opp_put(opp);
-
-	dev_pm_opp_set_rate(dev, max_freq);
+	/*
+	 * Do not reprogram the MDP core clock here: the bootloader leaves the
+	 * display pipeline running and showing its splash.  Scaling the MDP
+	 * clock at probe time glitches that live pipeline (corrupting the
+	 * in-flight frame written into the panel GRAM).  The core clock rate
+	 * is programmed per-commit by dpu_core_perf_crtc_update() once the
+	 * kernel actually takes the display over.
+	 */
 
 	ret = msm_kms_init(&dpu_kms->base, &kms_funcs);
 	if (ret) {
