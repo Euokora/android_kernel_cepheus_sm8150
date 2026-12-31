@@ -152,7 +152,15 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 }
 
 #define CEP7_DISPLAY_ON_DELAY_MS	150
-#define CEP7_BRIGHTNESS_DELAY_MS	150
+/*
+ * In command mode the DPU only starts transferring frames into the panel
+ * GRAM once the panel emits TE pulses, which begin after Display On (0x29).
+ * The first kickoffs after Display On typically time out (frame done
+ * timeout, 2 x ~84 ms) before TE sync settles, so keep the panel dark for
+ * a bit longer to make sure a valid frame is in GRAM before restoring the
+ * backlight brightness.
+ */
+#define CEP7_BRIGHTNESS_DELAY_MS	500
 
 static void samsung_ea8076_f1mp_display_on_work(struct work_struct *work)
 {
