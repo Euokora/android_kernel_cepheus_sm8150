@@ -8,10 +8,8 @@
 #include <linux/backlight.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
-#include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/of.h>
-#include <linux/slab.h>
 #include <linux/regulator/consumer.h>
 #include <linux/workqueue.h>
 
@@ -44,64 +42,6 @@ static void samsung_ea8076_f1mp_reset(struct samsung_ea8076_f1mp *ctx)
 	usleep_range(1000, 2000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(10000, 11000);
-}
-
-#define EA8076_WIDTH	1080
-#define EA8076_HEIGHT	2340
-#define EA8076_BPP	3	/* RGB888 */
-
-/*
- * Fill the panel GRAM with black before Display On.  In command mode the DPU
- * only starts pushing frames after the panel emits TE pulses, which begin
- * once Display On (0x29) is sent, so the first frames cannot reach GRAM
- * before the panel becomes visible.  Clearing GRAM here guarantees the
- * first visible content is black instead of uninitialised GRAM noise.
- */
-static void samsung_ea8076_f1mp_clear_gram(struct samsung_ea8076_f1mp *ctx)
-{
-	struct mipi_dsi_device *dsi = ctx->dsi;
-	const size_t total = (size_t)EA8076_WIDTH * EA8076_HEIGHT * EA8076_BPP;
-	/* 3840 bytes = 1280 pixels, fits the MSM 4 KB DSI tx buffer along
-	 * with the DCS command byte and packet header. */
-	const size_t chunk = 3840;
-	size_t done = 0;
-	u8 *zeros;
-	int ret;
-
-	zeros = kzalloc(chunk, GFP_KERNEL);
-	if (!zeros)
-		return;
-
-	ret = mipi_dsi_dcs_set_column_address(dsi, 0, EA8076_WIDTH - 1);
-	if (ret >= 0)
-		ret = mipi_dsi_dcs_set_page_address(dsi, 0, EA8076_HEIGHT - 1);
-	if (ret < 0) {
-		dev_warn(&dsi->dev, "GRAM clear: address window failed: %d\n", ret);
-		kfree(zeros);
-		return;
-	}
-
-	/* Bulk pixel data must go in high-speed mode */
-	dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
-	while (done < total) {
-		size_t n = min(chunk, total - done);
-		ssize_t w = mipi_dsi_dcs_write(dsi,
-					       done ? MIPI_DCS_WRITE_MEMORY_CONTINUE :
-						      MIPI_DCS_WRITE_MEMORY_START,
-					       zeros, n);
-		if (w < 0) {
-			ret = (int)w;
-			break;
-		}
-		done += n;
-	}
-	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
-
-	if (done < total)
-		dev_warn(&dsi->dev, "GRAM clear stopped at %zu/%zu: %d\n",
-			 done, total, ret);
-
-	kfree(zeros);
 }
 
 static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
@@ -188,10 +128,12 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
 
-	/* Brightness Control: apply the backlight's configured brightness.
-	 * backlight_device_register() does not call update_status(), and the
-	 * legacy 8-bit _multi helper wrote zero, leaving the panel black until
-	 * userspace touched /sys/class/backlight. */
+	/* Brightness Control: apply the backlight's initial brightness (16-bit
+	 * DCS 0x51, 11-bit value) here.  backlight_device_register() does not
+	 * call update_status(), and the legacy 8-bit _multi helper wrote zero,
+	 * leaving the panel black until userspace touched /sys/class/backlight.
+	 * Setting the default brightness makes in-kernel drm_log console output
+	 * visible from early boot. */
 	if (!dsi_ctx.accum_err) {
 		u16 brightness = 1024;
 		int ret;
@@ -205,22 +147,16 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 
 	/*
 	 * Leave the panel blanked for now; display-on is deferred to .enable
-	 * so the panel only becomes visible once the first frame is ready.
-	 * The vendor sequence waits 67 ms after power save off before
-	 * Display On; use that window to fill the panel GRAM with black so
-	 * the panel never shows uninitialised GRAM (the grey/stripe flash)
-	 * while the DPU waits for TE to transfer the first frame.
+	 * so the first visible frame is produced only after the DSI video
+	 * stream and DPU scanout are already running.  Turning the panel on
+	 * here (in .prepare, before bridges/CRTC are enabled) exposes a frame
+	 * of uninitialised panel state - the grey/white garbage flash seen
+	 * between the bootloader splash and the first kernel log frame.
 	 */
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
-	if (!dsi_ctx.accum_err) {
-		msleep(70);
-		samsung_ea8076_f1mp_clear_gram(ctx);
-	}
 
 	return dsi_ctx.accum_err;
 }
-
-#define CEP7_DISPLAY_ON_DELAY_MS	150
 
 static void samsung_ea8076_f1mp_display_on_work(struct work_struct *work)
 {
@@ -238,9 +174,22 @@ static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
 {
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 
+	/*
+	 * .enable() runs from drm_atomic_helper_commit_modeset_enables(), i.e.
+	 * *before* MSM's flush_commit()/dpu_crtc_commit_kickoff() hands the
+	 * first frame to the DSI interface.  Sending Display On (DCS 0x29)
+	 * here lights up the panel's still-uninitialised GRAM, which is the
+	 * brief grey/stripe flash seen between the bootloader splash and the
+	 * first drm_log frame.
+	 *
+	 * Defer Display On until the first (cleared, black) frame has had
+	 * time to be written into the panel GRAM.  The panel stays blank
+	 * until then, so the first visible content is the valid frame.
+	 * Keep the 67 ms spec delay after sleep-out: the deferred work runs
+	 * well beyond it.
+	 */
 	ctx->display_on_pending = true;
-	schedule_delayed_work(&ctx->display_on_work,
-			      msecs_to_jiffies(CEP7_DISPLAY_ON_DELAY_MS));
+	schedule_delayed_work(&ctx->display_on_work, msecs_to_jiffies(150));
 
 	return 0;
 }
