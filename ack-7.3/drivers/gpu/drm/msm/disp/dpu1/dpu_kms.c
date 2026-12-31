@@ -1159,7 +1159,12 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 
 	atomic_set(&dpu_kms->bandwidth_ref, 0);
 
-	rc = pm_runtime_resume_and_get(&dpu_kms->pdev->dev);
+	if (cep7_skip_mask & 4) {
+		pr_info("cep7dbg skip dpu pm_runtime_resume\n");
+		rc = 0;
+	} else {
+		rc = pm_runtime_resume_and_get(&dpu_kms->pdev->dev);
+	}
 	if (rc < 0)
 		goto error;
 
@@ -1178,7 +1183,12 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 	 * Now we need to read the HW catalog and initialize resources such as
 	 * clocks, regulators, GDSC/MMAGIC, ioremap the register ranges etc
 	 */
-	rc = _dpu_kms_mmu_init(dpu_kms);
+	if (cep7_skip_mask & 16) {
+		pr_info("cep7dbg skip dpu mmu init\n");
+		rc = 0;
+	} else {
+		rc = _dpu_kms_mmu_init(dpu_kms);
+	}
 	if (rc) {
 		DPU_ERROR("dpu_kms_mmu_init failed: %d\n", rc);
 		goto err_pm_put;
@@ -1277,7 +1287,8 @@ static int dpu_kms_hw_init(struct msm_kms *kms)
 		goto err_pm_put;
 	}
 
-	dpu_vbif_init_memtypes(dpu_kms);
+	if (!(cep7_skip_mask & 32))
+		dpu_vbif_init_memtypes(dpu_kms);
 
 	/*
 	 * Keep the DPU powered and clocked after probe (do not put the
@@ -1386,12 +1397,16 @@ static int dpu_kms_mmap_dpu(struct dpu_kms *dpu_kms)
 	return 0;
 }
 
+extern unsigned int cep7_skip_mask;
+
 static int dpu_dev_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct dpu_kms *dpu_kms;
 	int irq;
 	int ret = 0;
+
+	pr_info("cep7dbg dpu_dev_probe entered\n");
 
 	if (!msm_disp_drv_should_bind(&pdev->dev, true))
 		return -ENODEV;
@@ -1467,13 +1482,19 @@ static int __maybe_unused dpu_runtime_resume(struct device *dev)
 
 	ddev = dpu_kms->dev;
 
+	if (cep7_skip_mask & 8) {
+		pr_info("cep7dbg skip dpu_runtime_resume\n");
+		return 0;
+	}
+
 	rc = clk_bulk_prepare_enable(dpu_kms->num_clocks, dpu_kms->clocks);
 	if (rc) {
 		DPU_ERROR("clock enable failed rc:%d\n", rc);
 		return rc;
 	}
 
-	dpu_vbif_init_memtypes(dpu_kms);
+	if (!(cep7_skip_mask & 32))
+		dpu_vbif_init_memtypes(dpu_kms);
 
 	drm_for_each_encoder(encoder, ddev)
 		dpu_encoder_virt_runtime_resume(encoder);

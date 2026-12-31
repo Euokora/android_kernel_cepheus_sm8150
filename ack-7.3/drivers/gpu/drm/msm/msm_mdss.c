@@ -228,10 +228,17 @@ static void msm_mdss_6x_setup_ubwc(struct msm_mdss *msm_mdss)
 	 (((minor) & 0xfff) << 16) |	\
 	 ((step) & 0xffff))
 
+extern unsigned int cep7_skip_mask;
+
 static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 {
 	int ret, i;
 	u32 hw_rev;
+
+	if (cep7_skip_mask & 1) {
+		pr_info("cep7dbg skip msm_mdss_enable\n");
+		return 0;
+	}
 
 	/*
 	 * Several components have AXI clocks that can only be turned on if
@@ -265,7 +272,12 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	if (msm_mdss->is_mdp5 || !msm_mdss->mdss_data)
 		return 0;
 
+	if (cep7_skip_mask & 2) {
+		pr_info("cep7dbg skip mdss ubwc setup\n");
+		return 0;
+	}
 	hw_rev = readl_relaxed(msm_mdss->mmio + REG_MDSS_HW_VERSION);
+	pr_info("cep7dbg mdss hw_rev=0x%x\n", hw_rev);
 
 	if (hw_rev >= MDSS_HW_VER(6, 0, 0))
 		msm_mdss_6x_setup_ubwc(msm_mdss);
@@ -485,6 +497,21 @@ static int mdss_probe(struct platform_device *pdev)
 	 * Populate the children devices, find the MDP5/DPU node, and then add
 	 * the interfaces to our components list.
 	 */
+	{
+		struct device_node *child;
+		const char *model = NULL;
+
+		of_property_read_string(of_find_node_by_path("/"), "model", &model);
+		pr_info("cep7dbg mdss_probe model=%s\n", model ? model : "(none)");
+		for_each_child_of_node(dev->of_node, child) {
+			const char *st = NULL;
+
+			of_property_read_string(child, "status", &st);
+			pr_info("cep7dbg child %pOF status=%s available=%d\n",
+				child, st ? st : "(none)", of_device_is_available(child));
+		}
+	}
+
 	ret = of_platform_populate(dev->of_node, NULL, NULL, dev);
 	if (ret) {
 		DRM_DEV_ERROR(dev, "failed to populate children devices\n");
