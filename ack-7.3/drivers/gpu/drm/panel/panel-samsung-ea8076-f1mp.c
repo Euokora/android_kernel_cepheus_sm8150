@@ -26,7 +26,7 @@ struct samsung_ea8076_f1mp {
 	struct regulator_bulk_data supplies[3];
 	struct gpio_desc *reset_gpio;
 	struct delayed_work display_on_work;
-	bool display_on_pending;
+	int on_stage; /* 0 idle, 1 display-on pending, 2 brightness restore pending */
 	bool prepared;
 };
 
@@ -128,75 +128,76 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x20);
 
-	/* Brightness Control: apply the backlight's initial brightness (16-bit
-	 * DCS 0x51, 11-bit value) here.  backlight_device_register() does not
-	 * call update_status(), and the legacy 8-bit _multi helper wrote zero,
-	 * leaving the panel black until userspace touched /sys/class/backlight.
-	 * Setting the default brightness makes in-kernel drm_log console output
-	 * visible from early boot. */
+	/* Brightness Control: keep the panel dark (DBV 0) during power-up.
+	 * Display On is sent later from .enable(); sending DBV 0 first makes
+	 * sure the panel never lights up its uninitialised GRAM while waiting
+	 * for the first frame to be written, avoiding the grey/stripe flash.
+	 * The real brightness is restored shortly after Display On. */
 	if (!dsi_ctx.accum_err) {
-		u16 brightness = 1024;
 		int ret;
 
-		if (ctx->panel.backlight)
-			brightness = ctx->panel.backlight->props.brightness;
-		ret = mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
+		ret = mipi_dsi_dcs_set_display_brightness_large(dsi, 0);
 		if (ret < 0)
 			dsi_ctx.accum_err = ret;
 	}
 
 	/*
 	 * Leave the panel blanked for now; display-on is deferred to .enable
-	 * so the first visible frame is produced only after the DSI video
-	 * stream and DPU scanout are already running.  Turning the panel on
-	 * here (in .prepare, before bridges/CRTC are enabled) exposes a frame
-	 * of uninitialised panel state - the grey/white garbage flash seen
-	 * between the bootloader splash and the first kernel log frame.
+	 * so the first visible frame is produced only after the DSI stream
+	 * and DPU scanout are already running.
 	 */
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
 
+	pr_info("cep7disp: prepare done ret=%d\n", dsi_ctx.accum_err);
+
 	return dsi_ctx.accum_err;
 }
+
+#define CEP7_DISPLAY_ON_DELAY_MS	150
+#define CEP7_BRIGHTNESS_DELAY_MS	150
 
 static void samsung_ea8076_f1mp_display_on_work(struct work_struct *work)
 {
 	struct samsung_ea8076_f1mp *ctx =
 		container_of(to_delayed_work(work), struct samsung_ea8076_f1mp,
 			     display_on_work);
+	struct mipi_dsi_device *dsi = ctx->dsi;
 
-	if (!ctx->display_on_pending)
-		return;
-	ctx->display_on_pending = false;
-	mipi_dsi_dcs_set_display_on(ctx->dsi);
+	if (ctx->on_stage == 1) {
+		pr_info("cep7disp: display_on_work: sending Display On\n");
+		mipi_dsi_dcs_set_display_on(dsi);
+		ctx->on_stage = 2;
+		schedule_delayed_work(&ctx->display_on_work,
+				      msecs_to_jiffies(CEP7_BRIGHTNESS_DELAY_MS));
+		pr_info("cep7disp: display_on_work: Display On sent\n");
+	} else if (ctx->on_stage == 2) {
+		u16 brightness = 1024;
+
+		if (ctx->panel.backlight)
+			brightness = ctx->panel.backlight->props.brightness;
+		pr_info("cep7disp: display_on_work: restoring brightness=%u\n",
+			brightness);
+		mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
+		ctx->on_stage = 0;
+		pr_info("cep7disp: display_on_work: brightness restored\n");
+	}
 }
 
 static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
 {
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 
-	/*
-	 * .enable() runs from drm_atomic_helper_commit_modeset_enables(), i.e.
-	 * *before* MSM's flush_commit()/dpu_crtc_commit_kickoff() hands the
-	 * first frame to the DSI interface.  Sending Display On (DCS 0x29)
-	 * here lights up the panel's still-uninitialised GRAM, which is the
-	 * brief grey/stripe flash seen between the bootloader splash and the
-	 * first drm_log frame.
-	 *
-	 * Defer Display On until the first (cleared, black) frame has had
-	 * time to be written into the panel GRAM.  The panel stays blank
-	 * until then, so the first visible content is the valid frame.
-	 * Keep the 67 ms spec delay after sleep-out: the deferred work runs
-	 * well beyond it.
-	 */
-	ctx->display_on_pending = true;
-	schedule_delayed_work(&ctx->display_on_work, msecs_to_jiffies(150));
+	pr_info("cep7disp: enable: scheduling display-on\n");
+	ctx->on_stage = 1;
+	schedule_delayed_work(&ctx->display_on_work,
+			      msecs_to_jiffies(CEP7_DISPLAY_ON_DELAY_MS));
 
 	return 0;
 }
 
 static void samsung_ea8076_f1mp_cancel_display_on(struct samsung_ea8076_f1mp *ctx)
 {
-	ctx->display_on_pending = false;
+	ctx->on_stage = 0;
 	cancel_delayed_work_sync(&ctx->display_on_work);
 }
 
@@ -236,6 +237,7 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 	if (ctx->prepared)
 		return 0;
 
+	pr_info("cep7disp: prepare start\n");
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
@@ -243,6 +245,7 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 	}
 
 	samsung_ea8076_f1mp_reset(ctx);
+	pr_info("cep7disp: reset done\n");
 
 	ret = samsung_ea8076_f1mp_on(ctx);
 	if (ret < 0) {
@@ -382,6 +385,7 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 				     "Failed to get reset-gpios\n");
+	pr_info("cep7disp: probe: reset asserted\n");
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);

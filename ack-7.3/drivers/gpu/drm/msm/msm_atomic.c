@@ -244,9 +244,12 @@ void msm_atomic_commit_tail(struct drm_atomic_commit *state)
 	/*
 	 * Push atomic updates down to hardware:
 	 */
+	pr_info("cep7disp: commit_tail begin mask=%x\n", crtc_mask);
 	drm_atomic_helper_commit_modeset_disables(dev, state);
 	drm_atomic_helper_commit_planes(dev, state, 0);
+	pr_info("cep7disp: commit_tail planes done\n");
 	drm_atomic_helper_commit_modeset_enables(dev, state);
+	pr_info("cep7disp: commit_tail enables done\n");
 
 	if (async) {
 		struct msm_pending_timer *timer =
@@ -301,13 +304,16 @@ fallback:
 	 * Flush hardware updates:
 	 */
 	trace_msm_atomic_flush_commit(crtc_mask);
+	pr_info("cep7disp: commit_tail flush start\n");
 	kms->funcs->flush_commit(kms, crtc_mask);
+	pr_info("cep7disp: commit_tail flush done\n");
 	unlock_crtcs(kms, crtc_mask);
 	/*
 	 * Wait for flush to complete:
 	 */
 	trace_msm_atomic_wait_flush_start(crtc_mask);
 	kms->funcs->wait_flush(kms, crtc_mask);
+	pr_info("cep7disp: commit_tail wait_flush done\n");
 	trace_msm_atomic_wait_flush_finish(crtc_mask);
 
 	vblank_put(kms, crtc_mask);
