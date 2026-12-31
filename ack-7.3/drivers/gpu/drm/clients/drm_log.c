@@ -56,6 +56,7 @@ struct drm_log {
 	struct drm_client_dev client;
 	struct console con;
 	bool probed;
+	bool handed_over;
 	u32 n_scanout;
 	struct drm_log_scanout *scanout;
 };
@@ -101,6 +102,20 @@ static void drm_log_clear_line(struct drm_log_scanout *scanout, u32 line)
 	iosys_map_memset(&map, r.y1 * fb->pitches[0], 0, height * fb->pitches[0]);
 	drm_client_buffer_vunmap_local(scanout->buffer);
 	drm_client_buffer_flush(scanout->buffer, &r);
+}
+
+/* Clear the whole scanout buffer to black before the first modeset commit so
+ * the panel never displays uninitialised framebuffer memory. */
+static void drm_log_clear_screen(struct drm_log_scanout *scanout)
+{
+	struct drm_framebuffer *fb = scanout->buffer->fb;
+	struct iosys_map map;
+
+	if (drm_client_buffer_vmap_local(scanout->buffer, &map))
+		return;
+	iosys_map_memset(&map, 0, 0, (size_t)fb->height * fb->pitches[0]);
+	drm_client_buffer_vunmap_local(scanout->buffer);
+	drm_client_buffer_flush(scanout->buffer, NULL);
 }
 
 static void drm_log_draw_line(struct drm_log_scanout *scanout, const char *s,
@@ -269,6 +284,7 @@ static void drm_log_init_client(struct drm_log *dlog)
 			continue;
 		if (drm_log_setup_modeset(client, mode_set, &dlog->scanout[n_modeset]))
 			continue;
+		drm_log_clear_screen(&dlog->scanout[n_modeset]);
 		n_modeset++;
 	}
 	mutex_unlock(&client->modeset_mutex);
@@ -382,6 +398,15 @@ static void drm_log_write_thread(struct console *con, struct nbcon_write_context
 	struct drm_log *dlog = console_to_drm_log(con);
 	int i;
 
+	/*
+	 * Once userspace (e.g. Android SurfaceFlinger) has acquired DRM
+	 * master and taken over the display, hand the panel over for good:
+	 * stop drawing and never write kernel log over the boot animation
+	 * or UI even if master is briefly dropped later.
+	 */
+	if (dlog->handed_over)
+		return;
+
 	if (!dlog->probed)
 		drm_log_init_client(dlog);
 
@@ -391,6 +416,8 @@ static void drm_log_write_thread(struct console *con, struct nbcon_write_context
 
 		for (i = 0; i < dlog->n_scanout; i++)
 			drm_log_draw_kmsg_record(&dlog->scanout[i], wctxt->outbuf, wctxt->len);
+	} else {
+		dlog->handed_over = true;
 	}
 }
 

@@ -142,11 +142,36 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 			dsi_ctx.accum_err = ret;
 	}
 
-	/* Display On */
+	/*
+	 * Leave the panel blanked for now; display-on is deferred to .enable
+	 * so the first visible frame is produced only after the DSI video
+	 * stream and DPU scanout are already running.  Turning the panel on
+	 * here (in .prepare, before bridges/CRTC are enabled) exposes a frame
+	 * of uninitialised panel state - the grey/white garbage flash seen
+	 * between the bootloader splash and the first kernel log frame.
+	 */
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
-	mipi_dsi_msleep(&dsi_ctx, 67);
 
+	return dsi_ctx.accum_err;
+}
+
+static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
+{
+	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+
+	mipi_dsi_msleep(&dsi_ctx, 67);
 	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+
+	return dsi_ctx.accum_err;
+}
+
+static int samsung_ea8076_f1mp_disable(struct drm_panel *panel)
+{
+	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
+	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+
+	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
 
 	return dsi_ctx.accum_err;
 }
@@ -237,6 +262,8 @@ static int samsung_ea8076_f1mp_get_modes(struct drm_panel *panel,
 
 static const struct drm_panel_funcs samsung_ea8076_f1mp_panel_funcs = {
 	.prepare = samsung_ea8076_f1mp_prepare,
+	.enable = samsung_ea8076_f1mp_enable,
+	.disable = samsung_ea8076_f1mp_disable,
 	.unprepare = samsung_ea8076_f1mp_unprepare,
 	.get_modes = samsung_ea8076_f1mp_get_modes,
 };
