@@ -266,7 +266,6 @@ static void drm_log_init_client(struct drm_log *dlog)
 	int n_modeset = 0;
 
 	dlog->probed = true;
-	pr_info("cep7disp: drm_log_init_client start\n");
 
 	if (drm_client_modeset_probe(client, 0, 0))
 		return;
@@ -292,10 +291,8 @@ static void drm_log_init_client(struct drm_log *dlog)
 	if (n_modeset == 0)
 		goto err_nomodeset;
 
-	pr_info("cep7disp: drm_log modeset commit start\n");
 	if (drm_client_modeset_commit(client))
 		goto err_failed_commit;
-	pr_info("cep7disp: drm_log modeset commit done\n");
 
 	dlog->n_scanout = n_modeset;
 	return;

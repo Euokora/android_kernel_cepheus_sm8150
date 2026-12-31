@@ -148,8 +148,6 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 	 */
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
 
-	pr_info("cep7disp: prepare done ret=%d\n", dsi_ctx.accum_err);
-
 	return dsi_ctx.accum_err;
 }
 
@@ -164,22 +162,17 @@ static void samsung_ea8076_f1mp_display_on_work(struct work_struct *work)
 	struct mipi_dsi_device *dsi = ctx->dsi;
 
 	if (ctx->on_stage == 1) {
-		pr_info("cep7disp: display_on_work: sending Display On\n");
 		mipi_dsi_dcs_set_display_on(dsi);
 		ctx->on_stage = 2;
 		schedule_delayed_work(&ctx->display_on_work,
 				      msecs_to_jiffies(CEP7_BRIGHTNESS_DELAY_MS));
-		pr_info("cep7disp: display_on_work: Display On sent\n");
 	} else if (ctx->on_stage == 2) {
 		u16 brightness = 1024;
 
 		if (ctx->panel.backlight)
 			brightness = ctx->panel.backlight->props.brightness;
-		pr_info("cep7disp: display_on_work: restoring brightness=%u\n",
-			brightness);
 		mipi_dsi_dcs_set_display_brightness_large(dsi, brightness);
 		ctx->on_stage = 0;
-		pr_info("cep7disp: display_on_work: brightness restored\n");
 	}
 }
 
@@ -187,7 +180,6 @@ static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
 {
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 
-	pr_info("cep7disp: enable: scheduling display-on\n");
 	ctx->on_stage = 1;
 	schedule_delayed_work(&ctx->display_on_work,
 			      msecs_to_jiffies(CEP7_DISPLAY_ON_DELAY_MS));
@@ -237,7 +229,6 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 	if (ctx->prepared)
 		return 0;
 
-	pr_info("cep7disp: prepare start\n");
 	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators: %d\n", ret);
@@ -245,7 +236,6 @@ static int samsung_ea8076_f1mp_prepare(struct drm_panel *panel)
 	}
 
 	samsung_ea8076_f1mp_reset(ctx);
-	pr_info("cep7disp: reset done\n");
 
 	ret = samsung_ea8076_f1mp_on(ctx);
 	if (ret < 0) {
@@ -385,7 +375,6 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 				     "Failed to get reset-gpios\n");
-	pr_info("cep7disp: probe: reset asserted\n");
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
