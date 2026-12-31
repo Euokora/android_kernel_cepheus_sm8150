@@ -11,6 +11,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/regulator/consumer.h>
+#include <linux/workqueue.h>
 
 #include <video/mipi_display.h>
 
@@ -24,6 +25,8 @@ struct samsung_ea8076_f1mp {
 	struct mipi_dsi_device *dsi;
 	struct regulator_bulk_data supplies[3];
 	struct gpio_desc *reset_gpio;
+	struct delayed_work display_on_work;
+	bool display_on_pending;
 	bool prepared;
 };
 
@@ -155,15 +158,46 @@ static int samsung_ea8076_f1mp_on(struct samsung_ea8076_f1mp *ctx)
 	return dsi_ctx.accum_err;
 }
 
+static void samsung_ea8076_f1mp_display_on_work(struct work_struct *work)
+{
+	struct samsung_ea8076_f1mp *ctx =
+		container_of(to_delayed_work(work), struct samsung_ea8076_f1mp,
+			     display_on_work);
+
+	if (!ctx->display_on_pending)
+		return;
+	ctx->display_on_pending = false;
+	mipi_dsi_dcs_set_display_on(ctx->dsi);
+}
+
 static int samsung_ea8076_f1mp_enable(struct drm_panel *panel)
 {
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
-	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
-	mipi_dsi_msleep(&dsi_ctx, 67);
-	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+	/*
+	 * .enable() runs from drm_atomic_helper_commit_modeset_enables(), i.e.
+	 * *before* MSM's flush_commit()/dpu_crtc_commit_kickoff() hands the
+	 * first frame to the DSI interface.  Sending Display On (DCS 0x29)
+	 * here lights up the panel's still-uninitialised GRAM, which is the
+	 * brief grey/stripe flash seen between the bootloader splash and the
+	 * first drm_log frame.
+	 *
+	 * Defer Display On until the first (cleared, black) frame has had
+	 * time to be written into the panel GRAM.  The panel stays blank
+	 * until then, so the first visible content is the valid frame.
+	 * Keep the 67 ms spec delay after sleep-out: the deferred work runs
+	 * well beyond it.
+	 */
+	ctx->display_on_pending = true;
+	schedule_delayed_work(&ctx->display_on_work, msecs_to_jiffies(150));
 
-	return dsi_ctx.accum_err;
+	return 0;
+}
+
+static void samsung_ea8076_f1mp_cancel_display_on(struct samsung_ea8076_f1mp *ctx)
+{
+	ctx->display_on_pending = false;
+	cancel_delayed_work_sync(&ctx->display_on_work);
 }
 
 static int samsung_ea8076_f1mp_disable(struct drm_panel *panel)
@@ -171,6 +205,7 @@ static int samsung_ea8076_f1mp_disable(struct drm_panel *panel)
 	struct samsung_ea8076_f1mp *ctx = to_samsung_ea8076_f1mp(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
+	samsung_ea8076_f1mp_cancel_display_on(ctx);
 	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
 
 	return dsi_ctx.accum_err;
@@ -180,6 +215,8 @@ static int samsung_ea8076_f1mp_off(struct samsung_ea8076_f1mp *ctx)
 {
 	struct mipi_dsi_device *dsi = ctx->dsi;
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = dsi };
+
+	samsung_ea8076_f1mp_cancel_display_on(ctx);
 
 	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
 
@@ -348,6 +385,8 @@ static int samsung_ea8076_f1mp_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+	INIT_DELAYED_WORK(&ctx->display_on_work,
+			  samsung_ea8076_f1mp_display_on_work);
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
@@ -376,6 +415,7 @@ static void samsung_ea8076_f1mp_remove(struct mipi_dsi_device *dsi)
 {
 	struct samsung_ea8076_f1mp *ctx = mipi_dsi_get_drvdata(dsi);
 
+	samsung_ea8076_f1mp_cancel_display_on(ctx);
 	drm_panel_remove(&ctx->panel);
 }
 
