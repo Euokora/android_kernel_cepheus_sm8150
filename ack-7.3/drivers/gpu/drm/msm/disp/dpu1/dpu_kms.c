@@ -33,6 +33,8 @@
 #include "dpu_formats.h"
 #include "dpu_hw_vbif.h"
 #include "dpu_kms.h"
+
+extern unsigned int cep7_skip_mask;
 #include "dpu_plane.h"
 #include "dpu_vbif.h"
 #include "dpu_writeback.h"
@@ -1396,8 +1398,6 @@ static int dpu_kms_mmap_dpu(struct dpu_kms *dpu_kms)
 
 	return 0;
 }
-
-extern unsigned int cep7_skip_mask;
 
 static int dpu_dev_probe(struct platform_device *pdev)
 {
