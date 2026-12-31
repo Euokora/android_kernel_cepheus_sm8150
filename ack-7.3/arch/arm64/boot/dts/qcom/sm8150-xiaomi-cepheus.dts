@@ -145,6 +145,19 @@
 		};
 
 		/*
+		 * Bootloader display splash framebuffer ("cont splash" region,
+		 * same layout as sm8150-sony-xperia-kumano): the bootloader
+		 * leaves the panel showing the boot logo from 0x9c000000 while
+		 * Linux takes over.  Reserve it so the kernel never reuses it;
+		 * the display IOMMU domain maps it 1:1 until the first DPU
+		 * commit replaces the logo (see msm_iommu_disp_new()).
+		 */
+		cont_splash_mem: memory@9c000000 {
+			reg = <0x0 0x9c000000 0x0 0x2400000>;
+			no-map;
+		};
+
+		/*
 		 * Match the stock firmware ramoops layout exactly
 		 * (record-size=2M, pmsg-size=2M, ecc-size=0x10, max-reason=4,
 		 * no console zone) so that a 6.18 panic dump can be read back
