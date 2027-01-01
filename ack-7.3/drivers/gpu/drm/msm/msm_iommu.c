@@ -732,6 +732,42 @@ static const struct msm_mmu_funcs funcs = {
 		.set_stall = msm_iommu_set_stall,
 };
 
+/*
+ * Firmware (e.g. the bootloader display pipeline left running across the
+ * continuous splash handoff) may keep using fixed IOVA ranges that board DT
+ * describes with reserved-memory "iommu-addresses".  Those become
+ * IOMMU_RESV_DIRECT regions, but the generic IOMMU core only installs the
+ * 1:1 mappings for the default DMA domain; msm creates its own paging
+ * domain, so honour the region here before attaching the device.
+ */
+static int msm_iommu_map_direct_regions(struct device *dev,
+					struct iommu_domain *domain)
+{
+	struct iommu_resv_region *entry, *tmp;
+	LIST_HEAD(list);
+	int ret = 0;
+
+	iommu_get_resv_regions(dev, &list);
+
+	list_for_each_entry_safe(entry, tmp, &list, list) {
+		if (entry->type != IOMMU_RESV_DIRECT &&
+		    entry->type != IOMMU_RESV_DIRECT_RELAXABLE)
+			continue;
+
+		ret = iommu_map(domain, entry->start, entry->start,
+				entry->length, entry->prot, GFP_KERNEL);
+		if (ret) {
+			dev_warn(dev,
+				 "failed to map direct region %pa+%zx: %d\n",
+				 &entry->start, entry->length, ret);
+			break;
+		}
+	}
+
+	iommu_put_resv_regions(dev, &list);
+	return ret;
+}
+
 struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 {
 	struct iommu_domain *domain;
@@ -746,6 +782,13 @@ struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 		return ERR_CAST(domain);
 
 	iommu_set_pgtable_quirks(domain, quirks);
+
+	/* Keep firmware-owned direct mappings alive in our paging domain. */
+	ret = msm_iommu_map_direct_regions(dev, domain);
+	if (ret) {
+		iommu_domain_free(domain);
+		return ERR_PTR(ret);
+	}
 
 	iommu = kzalloc_obj(*iommu);
 	if (!iommu) {

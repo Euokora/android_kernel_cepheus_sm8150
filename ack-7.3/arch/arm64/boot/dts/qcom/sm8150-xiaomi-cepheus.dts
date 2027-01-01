@@ -843,7 +843,13 @@
 };
 
 &gpu {
-	status = "okay";
+	/*
+	 * Keep disabled until all of its providers (QFPROM nvmem, GPUCC clocks)
+	 * are built-in: msm_drv treats the GPU as a mandatory DRM component, so
+	 * a deferred GPU probe blocks the display master bind and the panel
+	 * never takes over the bootloader splash.
+	 */
+	status = "disabled";
 };
 
 &gpu_zap_shader {
