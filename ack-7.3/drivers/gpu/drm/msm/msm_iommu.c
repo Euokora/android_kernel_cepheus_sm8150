@@ -783,13 +783,6 @@ struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 
 	iommu_set_pgtable_quirks(domain, quirks);
 
-	/* Keep firmware-owned direct mappings alive in our paging domain. */
-	ret = msm_iommu_map_direct_regions(dev, domain);
-	if (ret) {
-		iommu_domain_free(domain);
-		return ERR_PTR(ret);
-	}
-
 	iommu = kzalloc_obj(*iommu);
 	if (!iommu) {
 		iommu_domain_free(domain);
@@ -820,6 +813,13 @@ struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 		kfree(iommu);
 		return ERR_PTR(ret);
 	}
+
+	/*
+	 * Keep firmware-owned direct mappings alive in our paging domain.
+	 * This has to run after attach: only then has the IOMMU driver
+	 * finalised the domain page tables for iommu_map().
+	 */
+	msm_iommu_map_direct_regions(dev, domain);
 
 	return &iommu->base;
 }
