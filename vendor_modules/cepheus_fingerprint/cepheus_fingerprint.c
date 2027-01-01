@@ -6,8 +6,10 @@
  */
 
 #include <drm/drm_panel.h>
-#define MSM_DPU_PANEL_OFF	0
-#define MSM_DPU_PANEL_ON	1
+enum msm_dpu_panel_power_state {
+	MSM_DPU_PANEL_OFF = 0,
+	MSM_DPU_PANEL_ON = 1,
+};
 #include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/gpio/consumer.h>
@@ -639,8 +641,6 @@ static int gf9508_panel_notify(struct notifier_block *nb, unsigned long action,
 
 static void gf9508_panel_notifier_unregister(void *data)
 {
-	struct gf9508 *sensor = data;
-
 	/* no-op: cepheus uses drm_panel_follower */
 }
 

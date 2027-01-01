@@ -434,12 +434,18 @@ static void idtp9220_set_reset(struct idtp9220_device_info *di)
 	di->bus.write(di, REG_RX_RESET, 0x01);
 	dev_info(di->dev, "[idtp9220]: set RX reset\n");
 }
-extern char *saved_command_line;
-
 static int idtp9220_get_cmdline(struct idtp9220_device_info *di)
 {
-	if (strnstr(saved_command_line,
-		    "androidboot.mode=", strlen(saved_command_line))) {
+	struct device_node *chosen;
+	const char *bootargs = NULL;
+
+	chosen = of_find_node_by_path("/chosen");
+	if (chosen) {
+		of_property_read_string(chosen, "bootargs", &bootargs);
+		of_node_put(chosen);
+	}
+
+	if (bootargs && strstr(bootargs, "androidboot.mode=")) {
 		di->power_off_mode = 1;
 		dev_info(di->dev, "[idtp9220]: enter power off charging app\n");
 	} else {
