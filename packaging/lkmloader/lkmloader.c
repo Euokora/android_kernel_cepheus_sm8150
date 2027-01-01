@@ -412,6 +412,7 @@ static void diag_dmesg(void)
         return;
     }
     char buf[2048];
+    int records = 0;
     for (;;) {
         long r = ksys_read(fd, buf, (long)sizeof(buf) - 1);
         if (r < 0) {
@@ -422,6 +423,17 @@ static void diag_dmesg(void)
             break;
         }
         if (r == 0)
+            break;
+        /* Stop once we reach our own dump records: writing DIAG lines to
+         * /dev/kmsg appends new records that would otherwise be re-read in
+         * an endless feedback loop (and overflow the ring buffer). */
+        if (r < (long)sizeof(buf)) {
+            buf[r] = '\0';
+            if (my_contains(buf, "lkmloader: DIAG|") ||
+                my_contains(buf, "lkmloader: ==="))
+                break;
+        }
+        if (++records > 1500)
             break;
         long start = 0;
         for (long i = 0; i < r; i++) {
