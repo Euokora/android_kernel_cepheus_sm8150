@@ -148,13 +148,13 @@
 		 * Bootloader display splash framebuffer ("cont splash" region,
 		 * same layout as sm8150-sony-xperia-kumano): the bootloader
 		 * leaves the panel showing the boot logo from 0x9c000000 while
-		 * Linux takes over.  Reserve it so the kernel never reuses it;
-		 * the display IOMMU domain maps it 1:1 until the first DPU
-		 * commit replaces the logo (see msm_iommu_disp_new()).
+		 * Linux takes over.  Identity-map it for &mdss via
+		 * iommu-addresses so residual bootloader fetches do not fault
+		 * when the display SMMU attaches.
 		 */
 		cont_splash_mem: memory@9c000000 {
-			reg = <0x0 0x9c000000 0x0 0x2400000>;
-			no-map;
+			reg = <0x0 0x9c000000 0x0 0x02400000>;
+			iommu-addresses = <&mdss 0 0x9c000000 0 0x02400000>;
 		};
 
 		/*
@@ -595,6 +595,7 @@
  * Hardware facts: qaz6750/linux-downstream linux-xiaomi-6.18.y cepheus DTS.
  */
 &mdss {
+	memory-region = <&cont_splash_mem>;
 	status = "okay";
 };
 
