@@ -1146,3 +1146,74 @@
 		};
 	};
 };
+
+/* IDT P9220 Qi wireless charging receiver on i2c4 (vendor_modules/cepheus_wlc). */
+&i2c4 {
+	status = "okay";
+
+	idtp9220: idtp9220@3b {
+		compatible = "idt,p9220";
+		reg = <0x3b>;
+		idt,irq = <&tlmm 90 0x00>;
+		idt,enable = <&tlmm 104 0x00>;
+		idt,wpc-det = <&pm8150b_gpios 7 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default", "idt_active", "idt_suspend";
+		pinctrl-0 = <&idt_irq_default &idt_en_default &idt_wpc_det_default>;
+		pinctrl-1 = <&idt_irq_active &idt_en_active>;
+		pinctrl-2 = <&idt_irq_suspend &idt_en_suspend>;
+	};
+};
+
+&pm8150b_gpios {
+	idt_wpc_det_default: idt-wpc-det-default-state {
+		pins = "gpio7";
+		function = "normal";
+		input-enable;
+		bias-disable;
+		power-source = <1>;
+	};
+};
+
+&tlmm {
+	idt_irq_default: idt-irq-default-state {
+		pins = "gpio90";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
+	};
+
+	idt_irq_active: idt-irq-active-state {
+		pins = "gpio90";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
+	};
+
+	idt_irq_suspend: idt-irq-suspend-state {
+		pins = "gpio90";
+		function = "gpio";
+		input-enable;
+		bias-pull-up;
+	};
+
+	idt_en_default: idt-en-default-state {
+		pins = "gpio104";
+		function = "gpio";
+		output-low;
+		bias-disable;
+	};
+
+	idt_en_active: idt-en-active-state {
+		pins = "gpio104";
+		function = "gpio";
+		output-low;
+		bias-disable;
+	};
+
+	idt_en_suspend: idt-en-suspend-state {
+		pins = "gpio104";
+		function = "gpio";
+		output-low;
+		bias-pull-up;
+	};
+};
