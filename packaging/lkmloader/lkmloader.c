@@ -350,6 +350,10 @@ static void klog_diag_line(const char *s, long n)
     }
     *p++ = '\n';
     raw_kmsg_write(buf, p - buf);
+    /* Pace the dump: printk's ring buffer is 128 KiB and the serial console
+     * drains far slower than we can enqueue records; without pacing the
+     * ring wraps and the console reports "[missed ... bytes]". */
+    ksys_nanosleep(0, 2000000L);
 }
 
 static void diag_dump(const char *path)
