@@ -1675,7 +1675,7 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 				continue;
 			s2cr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i));
 			dev_notice(smmu->dev,
-				   "boot smr[%d]: id=0x%x mask=0x%x -> s2cr type=%u cbndx=%u\n",
+				   "boot smr[%d]: id=0x%lx mask=0x%lx -> s2cr type=%lu cbndx=%lu\n",
 				   i, FIELD_GET(ARM_SMMU_SMR_ID, smr),
 				   FIELD_GET(ARM_SMMU_SMR_MASK, smr),
 				   FIELD_GET(ARM_SMMU_S2CR_TYPE, s2cr),
