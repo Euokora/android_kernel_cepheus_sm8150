@@ -61,6 +61,8 @@ typedef long s64;
 #define AT_FDCWD (-100L)
 #define O_RDONLY 0
 #define O_WRONLY 1
+#define O_NONBLOCK 00004000
+#define EAGAIN 11
 /* arch/arm64/include/uapi/asm/fcntl.h: O_DIRECTORY is (1 << 14) on arm64,
  * not the asm-generic (1 << 16) value. */
 #define O_DIRECTORY (1 << 14)
@@ -319,6 +321,133 @@ static void kmsg_setup(void)
         fd = ksys_openat(AT_FDCWD, "/kmsg", O_WRONLY, 0);
     }
     g_kmsg = fd;
+}
+
+/* ---- bring-up diagnostics (cmdline: cep7diag) ---- */
+
+static void klog_diag_line(const char *s, long n)
+{
+    char buf[512];
+    char *p = buf;
+    p = buf_put(p, "<6>lkmloader: DIAG| ");
+    if (n > 440)
+        n = 440;
+    for (long i = 0; i < n; i++) {
+        char c = s[i];
+        if (c == '\r')
+            continue;
+        *p++ = c;
+    }
+    *p++ = '\n';
+    raw_kmsg_write(buf, p - buf);
+}
+
+static void diag_dump(const char *path)
+{
+    char hdr[200];
+    char *hp = hdr;
+    hp = buf_put(hp, "=== ");
+    hp = buf_put(hp, path);
+    hp = buf_put(hp, " ===");
+    *hp = '\0';
+    klog(hdr);
+
+    long fd = ksys_openat(AT_FDCWD, path, O_RDONLY, 0);
+    if (fd < 0) {
+        klog_val("  open failed errno=", -fd);
+        return;
+    }
+    char buf[1024];
+    long n = 0;
+    for (;;) {
+        long r = ksys_read(fd, buf + n, (long)sizeof(buf) - n - 1);
+        if (r < 0) {
+            if (r == -EINTR)
+                continue;
+            klog_val("  read errno=", -r);
+            break;
+        }
+        if (r == 0)
+            break;
+        n += r;
+        long start = 0;
+        for (long i = 0; i < n; i++) {
+            if (buf[i] == '\n') {
+                klog_diag_line(buf + start, i - start);
+                start = i + 1;
+            }
+        }
+        if (start > 0) {
+            long rem = n - start;
+            for (long i = 0; i < rem; i++)
+                buf[i] = buf[start + i];
+            n = rem;
+        }
+        if (n > (long)sizeof(buf) - 1) {
+            klog_diag_line(buf, n);
+            n = 0;
+        }
+    }
+    if (n > 0)
+        klog_diag_line(buf, n);
+    ksys_close(fd);
+}
+
+static void diag_dmesg(void)
+{
+    klog("=== dmesg ===");
+    long fd = ksys_openat(AT_FDCWD, "/dev/kmsg", O_RDONLY | O_NONBLOCK, 0);
+    if (fd < 0) {
+        klog_val("  open /dev/kmsg ro failed errno=", -fd);
+        return;
+    }
+    char buf[2048];
+    for (;;) {
+        long r = ksys_read(fd, buf, (long)sizeof(buf) - 1);
+        if (r < 0) {
+            if (r == -EAGAIN)
+                break;
+            if (r == -EINTR)
+                continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        long start = 0;
+        for (long i = 0; i < r; i++) {
+            if (buf[i] == '\n') {
+                klog_diag_line(buf + start, i - start);
+                start = i + 1;
+            }
+        }
+        if (start < r)
+            klog_diag_line(buf + start, r - start);
+    }
+    ksys_close(fd);
+}
+
+static void diag_run(void)
+{
+    klog("diag: begin");
+    ksys_mkdirat(AT_FDCWD, "/sys", 0755);
+    ksys_mount("sysfs", "/sys", "sysfs", 0, 0);
+    ksys_mkdirat(AT_FDCWD, "/sys/kernel", 0755);
+    ksys_mkdirat(AT_FDCWD, "/sys/kernel/debug", 0755);
+    long dr = ksys_mount("debugfs", "/sys/kernel/debug", "debugfs", 0, 0);
+    klog_val("diag: mount debugfs ret=", dr);
+    diag_dmesg();
+    diag_dump("/proc/cmdline");
+    diag_dump("/proc/iomem");
+    diag_dump("/proc/meminfo");
+    diag_dump("/sys/kernel/debug/devices_deferred");
+    diag_dump("/sys/kernel/debug/pm_genpd/pm_genpd_summary");
+    diag_dump("/sys/kernel/debug/regulator/regulators_summary");
+    diag_dump("/sys/kernel/debug/interconnect/interconnect_summary");
+    diag_dump("/sys/kernel/debug/clk/clk_summary");
+    diag_dump("/sys/kernel/debug/gpio");
+    diag_dump("/proc/interrupts");
+    diag_dump("/proc/uptime");
+    klog("diag: done");
 }
 
 /* ---- ELF64 little-endian field access ---- */
@@ -969,6 +1098,12 @@ void lkmloader_main(const u64 *sp)
      */
     static char g_cmdline[1024];
     long cl = read_small_file("/proc/cmdline", g_cmdline, (long)sizeof(g_cmdline));
+    if (cl > 0 && my_contains(g_cmdline, "cep7diag")) {
+        diag_run();
+        klog("cep7diag: idling");
+        for (;;)
+            ksys_nanosleep(1, 0);
+    }
     if (cl > 0 && my_contains(g_cmdline, "cep7_hold")) {
         klog("cep7_hold: skipping handoff and idling");
         for (;;)
