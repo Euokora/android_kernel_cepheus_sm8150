@@ -278,7 +278,7 @@ jobs:
       - name: Build vendor modules
         run: |
           set -euo pipefail
-          for mod in cepheus_dummy cepheus_touch; do
+          for mod in cepheus_dummy cepheus_touch cepheus_haptics cepheus_wlc cepheus_smb1390 cepheus_fingerprint; do
             log="${RUNNER_TEMP}/vendor-module-${mod}.log"
             if ! make -C "${KERNEL_DIR}" O="${GITHUB_WORKSPACE}/out" ARCH=arm64 LLVM=1 \
                 M="${GITHUB_WORKSPACE}/vendor_modules/${mod}" modules > "${log}" 2>&1; then
@@ -362,7 +362,11 @@ jobs:
           # exported by the build but absent from gki/aarch64/symbols are
           # reported as notes (memory/blockers/ack73-kmi-symbol-list-gap.md).
           for ko in vendor_modules/cepheus_dummy/cepheus_dummy.ko \
-                    vendor_modules/cepheus_touch/cepheus_touch.ko; do
+                    vendor_modules/cepheus_touch/cepheus_touch.ko \
+                    vendor_modules/cepheus_haptics/cepheus_haptics.ko \
+                    vendor_modules/cepheus_wlc/cepheus_wlc.ko \
+                    vendor_modules/cepheus_smb1390/cepheus_smb1390.ko \
+                    vendor_modules/cepheus_fingerprint/cepheus_fingerprint.ko; do
             log="${RUNNER_TEMP}/sym-$(basename "${ko}").log"
             if ! sh scripts/check_module_symbols.sh "${ko}" \
                 "${GITHUB_WORKSPACE}/out/Module.symvers" \
@@ -398,7 +402,7 @@ jobs:
           # the built kernel's Module.symvers (export provider) and each .ko's
           # undefined symbols (llvm-nm -u), emits a post-order load list, and
           # copies the closure .ko files into dist/ramdisk_modules.
-          ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash"
+          ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash spi-geni-qcom ir-spi gpucc-sm8150 qcom_q6v5_pas qcom_tsens qcom-spmi-temp-alarm qcom-spmi-adc5 qcom-spmi-adc-tm5"
           mkdir -p dist
           if ! python3 scripts/resolve_ramdisk_modules.py \
               "${GITHUB_WORKSPACE}/out" \
@@ -426,6 +430,10 @@ jobs:
           mkdir -p dist/vendor_modules
           cp vendor_modules/cepheus_dummy/cepheus_dummy.ko dist/vendor_modules/
           cp vendor_modules/cepheus_touch/cepheus_touch.ko dist/vendor_modules/
+          cp vendor_modules/cepheus_haptics/cepheus_haptics.ko dist/vendor_modules/
+          cp vendor_modules/cepheus_wlc/cepheus_wlc.ko dist/vendor_modules/
+          cp vendor_modules/cepheus_smb1390/cepheus_smb1390.ko dist/vendor_modules/
+          cp vendor_modules/cepheus_fingerprint/cepheus_fingerprint.ko dist/vendor_modules/
           # BakaSU LKM built out-of-tree from third_party/bakasu.  It keeps
           # unresolved non-exported symbols and needs lkmloader; kernelsu.ko
           # is never added to the boot ramdisk modules.load.  It ships as an
@@ -450,6 +458,10 @@ jobs:
           cp out/arch/arm64/boot/dts/qcom/sm8150-xiaomi-cepheus.dtb "${AK}/dtb"
           mkdir -p "${AK}/ramdisk/lib/modules"
           cp vendor_modules/cepheus_touch/cepheus_touch.ko "${AK}/ramdisk/lib/modules/"
+          cp vendor_modules/cepheus_haptics/cepheus_haptics.ko "${AK}/ramdisk/lib/modules/"
+          cp vendor_modules/cepheus_wlc/cepheus_wlc.ko "${AK}/ramdisk/lib/modules/"
+          cp vendor_modules/cepheus_smb1390/cepheus_smb1390.ko "${AK}/ramdisk/lib/modules/"
+          cp vendor_modules/cepheus_fingerprint/cepheus_fingerprint.ko "${AK}/ramdisk/lib/modules/"
           # lkmloader is included in both variants as the /init wrapper:
           # it prepares /dev/block/by-name/* symlinks before first-stage mount
           # (ACK 7.3 UFS probe can race with init's ueventd cold boot).
@@ -470,6 +482,10 @@ jobs:
           unzip -Z1 "${ZIP}" > "${RUNNER_TEMP}/ak3-list.txt"
           for f in anykernel.sh Image dtb lkmloader \
                    ramdisk/lib/modules/cepheus_touch.ko \
+                   ramdisk/lib/modules/cepheus_haptics.ko \
+                   ramdisk/lib/modules/cepheus_wlc.ko \
+                   ramdisk/lib/modules/cepheus_smb1390.ko \
+                   ramdisk/lib/modules/cepheus_fingerprint.ko \
                    ramdisk/lib/modules/cepheus-modules.load \
                    META-INF/com/google/android/update-binary \
                    META-INF/com/google/android/updater-script \
@@ -510,6 +526,10 @@ jobs:
           unzip -Z1 "${ZIPB}" > "${RUNNER_TEMP}/ak3-bakasu-list.txt"
           for f in anykernel.sh Image dtb lkmloader ramdisk/kernelsu.ko \
                    ramdisk/lib/modules/cepheus_touch.ko \
+                   ramdisk/lib/modules/cepheus_haptics.ko \
+                   ramdisk/lib/modules/cepheus_wlc.ko \
+                   ramdisk/lib/modules/cepheus_smb1390.ko \
+                   ramdisk/lib/modules/cepheus_fingerprint.ko \
                    ramdisk/lib/modules/cepheus-modules.load; do
             if ! grep -qxF "${f}" "${RUNNER_TEMP}/ak3-bakasu-list.txt"; then
               echo "::error title=AK3BakaSUMissingFile::${f} not in ${ZIPB}"
@@ -541,7 +561,7 @@ jobs:
             echo "- lkmloader: \`dist/lkmloader\` (static aarch64 ET_EXEC, original freestanding C; see \`packaging/lkmloader/README.md\`)"
             echo "- image: \`Image-${KVER}\`"
             echo "- dtb: \`sm8150-xiaomi-cepheus-${KVER}.dtb\` (dtbs_check passed)"
-            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`"
+            echo "- vendor modules: \`vendor_modules/cepheus_dummy.ko\`, \`vendor_modules/cepheus_touch.ko\`, \`vendor_modules/cepheus_haptics.ko\`, \`vendor_modules/cepheus_wlc.ko\`, \`vendor_modules/cepheus_smb1390.ko\`, \`vendor_modules/cepheus_fingerprint.ko\`"
             echo "- in-tree ramdisk modules: \`$(paste -sd' ' dist/ramdisk_modules/cepheus-modules.load)\` (WiFi/BT, NFC, LEDs; dependency-ordered)"
             echo "- USB debug console: USB 2.0 DWC3 + HS PHY + PM8150B Type-C + g_serial (CDC ACM), boot cmdline adds \`console=ttyGS0\`"
             echo "- flashable zips: \`cepheus-AnyKernel3-${KVER}.zip\` (A-only legacy boot partition, header v2; injects \`cepheus_touch.ko\` and the in-tree feature modules into boot ramdisk \`/lib/modules\` and registers them in \`modules.load\`; no BakaSU, original /init kept) and \`cepheus-AnyKernel3-${KVER}-bakasu.zip\` (same + BakaSU LKM \`kernelsu.ko\` + \`lkmloader\` as /init with /init.real fallback)"

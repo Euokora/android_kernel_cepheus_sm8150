@@ -781,24 +781,10 @@ struct msm_mmu *msm_iommu_new(struct device *dev, unsigned long quirks)
 	return &iommu->base;
 }
 
-/*
- * The bootloader leaves the display pipeline scanning out the boot logo from
- * its framebuffer at physical 0x9c000000 (the "cont splash" region, reserved
- * in board DT as cont_splash_mem).  Until the first atomic commit reprograms
- * the DPU, residual bootloader kicks still fetch from that address; with our
- * fresh (empty) display IOMMU domain those fetches translate-fault and the
- * garbage lands in the panel GRAM, showing up as the grey/stripe flash on
- * display handoff.  Keep the splash framebuffer mapped 1:1 so those kicks
- * keep reading the logo until the first kernel frame replaces it.
- */
-#define MSM_SPLASH_FB_ADDR	0x9c000000UL
-#define MSM_SPLASH_FB_SIZE	0x2400000UL
-
 struct msm_mmu *msm_iommu_disp_new(struct device *dev, unsigned long quirks)
 {
 	struct msm_iommu *iommu;
 	struct msm_mmu *mmu;
-	int ret;
 
 	mmu = msm_iommu_new(dev, quirks);
 	if (IS_ERR(mmu))
@@ -806,12 +792,6 @@ struct msm_mmu *msm_iommu_disp_new(struct device *dev, unsigned long quirks)
 
 	iommu = to_msm_iommu(mmu);
 	iommu_set_fault_handler(iommu->domain, msm_disp_fault_handler, iommu);
-
-	ret = iommu_map(iommu->domain, MSM_SPLASH_FB_ADDR, MSM_SPLASH_FB_ADDR,
-			MSM_SPLASH_FB_SIZE, IOMMU_READ, GFP_KERNEL);
-	if (ret)
-		dev_warn(dev, "failed to map bootloader splash framebuffer: %d\n",
-			 ret);
 
 	return mmu;
 }
