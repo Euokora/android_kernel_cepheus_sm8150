@@ -1071,3 +1071,78 @@
 &cpu7 {
 	dynamic-power-coefficient = <352>;
 };
+
+/* PM8150B LRA haptics (driven by out-of-tree vendor_modules/cepheus_haptics). */
+&spmi_bus {
+	pmic@3 {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		haptics@c000 {
+			compatible = "qcom,pm8150b-haptics";
+			reg = <0xc000>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			interrupts = <3 0xc0 0 IRQ_TYPE_EDGE_BOTH>,
+				     <3 0xc0 1 IRQ_TYPE_EDGE_BOTH>;
+			interrupt-names = "short-circuit", "play";
+			qcom,lra-period-us = <5102>;
+			qcom,vmax-microvolt = <3596000>;
+			qcom,motor-vmax-microvolt = <2800000>;
+
+			effect@0 {
+				/* CLICK */
+				reg = <0>;
+				qcom,waveform = [3e 3e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [02 01 00 00];
+			};
+
+			effect@1 {
+				/* DOUBLE CLICK */
+				reg = <1>;
+				qcom,waveform = [7e 3e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [03 01 01 00];
+			};
+
+			effect@2 {
+				/* TICK */
+				reg = <2>;
+				qcom,waveform = [7e 3e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [03 01 01 00];
+			};
+
+			effect@3 {
+				/* THUD */
+				reg = <3>;
+				qcom,waveform = [3e 3e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [02 01 00 00];
+			};
+
+			effect@4 {
+				/* POP */
+				reg = <4>;
+				qcom,waveform = [3e 3e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [02 01 00 00];
+			};
+
+			effect@5 {
+				/* HEAVY CLICK */
+				reg = <5>;
+				qcom,waveform = [7e 7e 7e];
+				qcom,lra-period-us = <5102>;
+				qcom,vmax-microvolt = <3596000>;
+				qcom,brake-pattern = [03 03 01 00];
+			};
+		};
+	};
+};
