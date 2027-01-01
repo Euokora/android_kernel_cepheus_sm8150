@@ -436,8 +436,25 @@ static void diag_dmesg(void)
     ksys_close(fd);
 }
 
+static void diag_write_sysctl(const char *path, const char *val)
+{
+    long fd = ksys_openat(AT_FDCWD, path, O_WRONLY, 0);
+    if (fd < 0) {
+        klog_val("diag: open sysctl failed errno=", -fd);
+        return;
+    }
+    long n = my_strlen(val);
+    long r = ksys_write(fd, val, n);
+    if (r < 0)
+        klog_val("diag: write sysctl failed errno=", -r);
+    ksys_close(fd);
+}
+
 static void diag_run(void)
 {
+    /* /dev/kmsg writes from userspace are rate-limited to 10 per 5 s unless
+     * printk_devkmsg=on; the whole dump goes through /dev/kmsg. */
+    diag_write_sysctl("/proc/sys/kernel/printk_devkmsg", "on\n");
     klog("diag: begin");
     ksys_mkdirat(AT_FDCWD, "/sys", 0755);
     ksys_mount("sysfs", "/sys", "sysfs", 0, 0);
