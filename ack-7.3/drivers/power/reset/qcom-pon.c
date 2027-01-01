@@ -10,6 +10,7 @@
 #include <linux/platform_device.h>
 #include <linux/reboot.h>
 #include <linux/reboot-mode.h>
+#include <linux/panic_notifier.h>
 #include <linux/regmap.h>
 
 #define PON_SOFT_RB_SPARE		0x8f
@@ -25,7 +26,22 @@ struct qcom_pon {
 	u32 baseaddr;
 	struct reboot_mode_driver reboot_mode;
 	long reason_shift;
+	struct notifier_block panic_nb;
+	u32 bootloader_magic;
+	bool panic_hook;
 };
+
+/* On kernel panic record the bootloader reboot reason so the next boot lands
+ * in fastboot (diagnostics / recovery from a bad bring-up image). */
+static int qcom_pon_panic(struct notifier_block *nb, unsigned long event,
+			  void *data)
+{
+	struct qcom_pon *pon = container_of(nb, struct qcom_pon, panic_nb);
+
+	if (pon->reboot_mode.write && pon->bootloader_magic)
+		pon->reboot_mode.write(&pon->reboot_mode, pon->bootloader_magic);
+	return NOTIFY_DONE;
+}
 
 static int qcom_pon_reboot_mode_write(struct reboot_mode_driver *reboot,
 				    unsigned int magic)
@@ -77,6 +93,18 @@ static int qcom_pon_probe(struct platform_device *pdev)
 		if (error) {
 			dev_err(&pdev->dev, "can't register reboot mode\n");
 			return error;
+		}
+
+		if (!of_property_read_u32(pdev->dev.of_node, "mode-bootloader",
+					  &pon->bootloader_magic) &&
+		    pon->bootloader_magic) {
+			pon->panic_nb.notifier_call = qcom_pon_panic;
+			atomic_notifier_chain_register(&panic_notifier_list,
+						       &pon->panic_nb);
+			pon->panic_hook = true;
+			dev_info(&pdev->dev,
+				 "panic will request bootloader (magic 0x%x)\n",
+				 pon->bootloader_magic);
 		}
 	}
 

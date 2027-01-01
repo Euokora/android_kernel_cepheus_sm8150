@@ -777,3 +777,9 @@
 	linux,code = <KEY_VOLUMEDOWN>;
 	status = "okay";
 };
+
+/* PON reboot reason: lets userspace `reboot bootloader` enter fastboot on ABL. */
+&pon {
+	mode-bootloader = <0x2>;
+	mode-recovery = <0x1>;
+};

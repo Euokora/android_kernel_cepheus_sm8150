@@ -53,6 +53,7 @@ typedef long s64;
 #define NR_INIT_MODULE 105
 #define NR_EXIT_GROUP 94
 #define NR_NANOSLEEP 101
+#define NR_REBOOT 142
 #define NR_SCHED_YIELD 124
 #define NR_MUNMAP 215
 #define NR_EXECVE 221
@@ -192,6 +193,15 @@ static long ksys_nanosleep(long sec, long nsec)
     long req[2] = { sec, nsec };
     return sc6(NR_NANOSLEEP, (long)req, 0, 0, 0, 0, 0);
 }
+
+static long ksys_reboot(long magic1, long magic2, long cmd, const char *arg)
+{
+    return sc6(NR_REBOOT, magic1, magic2, cmd, (long)arg, 0, 0);
+}
+
+#define RB_MAGIC1 0xfee1deadL
+#define RB_MAGIC2 672274793L /* 0x28121969 */
+#define RB_RESTART2 0xa1b2c3d4L
 
 /* ---- tiny string/log helpers (no libc) ---- */
 
@@ -1084,26 +1094,55 @@ void lkmloader_main(const u64 *sp)
     kmsg_setup();
     klog("start");
 
-    wait_for_ufs_partitions();
-
+    /* Mount /proc and read cmdline before touching UFS so that the early
+     * diagnostic hooks (cep7diag / cep7panic / cep7fastboot) always run. */
     ksys_mkdirat(AT_FDCWD, "/proc", 0755);
     long mret = ksys_mount("proc", "/proc", "proc", 0, 0);
     int proc_mounted = (mret == 0);
     if (!proc_mounted)
         klog_val("mount /proc failed errno=", -mret);
 
-    /* Debug hook for bring-up: keep the kernel alive and the USB serial
-     * console enumerated instead of handing off to init (which may reboot
-     * in a loop).  Enabled only when the kernel cmdline contains cep7_hold.
-     */
     static char g_cmdline[1024];
     long cl = read_small_file("/proc/cmdline", g_cmdline, (long)sizeof(g_cmdline));
+    klog_val("cmdline bytes=", cl);
     if (cl > 0 && my_contains(g_cmdline, "cep7diag")) {
         diag_run();
+        klog("diag: complete");
+        if (my_contains(g_cmdline, "cep7panic")) {
+            klog("diag: triggering sysrq crash");
+            long sfd = ksys_openat(AT_FDCWD, "/proc/sysrq-trigger", O_WRONLY, 0);
+            if (sfd >= 0) {
+                ksys_write(sfd, "c", 1);
+                ksys_close(sfd);
+            } else {
+                klog_val("open sysrq-trigger failed errno=", -sfd);
+            }
+        }
+        if (my_contains(g_cmdline, "cep7fastboot")) {
+            klog("diag: requesting reboot to bootloader");
+            long rr = ksys_reboot(RB_MAGIC1, RB_MAGIC2, RB_RESTART2,
+                                  "bootloader");
+            klog_val("reboot syscall returned errno=", -rr);
+        }
         klog("cep7diag: idling");
         for (;;)
             ksys_nanosleep(1, 0);
     }
+
+    if (cl > 0 && my_contains(g_cmdline, "cep7panic")) {
+        klog("cep7panic: triggering sysrq crash");
+        long sfd = ksys_openat(AT_FDCWD, "/proc/sysrq-trigger", O_WRONLY, 0);
+        if (sfd >= 0) {
+            ksys_write(sfd, "c", 1);
+            ksys_close(sfd);
+        } else {
+            klog_val("open sysrq-trigger failed errno=", -sfd);
+        }
+    }
+
+    wait_for_ufs_partitions();
+    klog("ufs wait returned");
+
     if (cl > 0 && my_contains(g_cmdline, "cep7_hold")) {
         klog("cep7_hold: skipping handoff and idling");
         for (;;)
