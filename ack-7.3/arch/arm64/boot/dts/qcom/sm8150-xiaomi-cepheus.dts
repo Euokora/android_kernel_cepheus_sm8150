@@ -81,6 +81,11 @@
 		};
 	};
 
+	irda_regulator: regulator-irda {
+		compatible = "regulator-fixed";
+		regulator-name = "irda_regulator";
+	};
+
 	memory@80000000 {
 		device_type = "memory";
 		reg = <0x0 0x80000000 0x0 0x3cc00000>,
@@ -89,6 +94,18 @@
 	};
 
 	reserved-memory {
+		/* Between command DB and SMEM, reserved on Xiaomi SM8150 firmware. */
+		memory@85f40000 {
+			reg = <0x0 0x85f40000 0x0 0xc0000>;
+			no-map;
+		};
+
+		/* Reserved by stock 4.14 kernel for RAM dump mode display. */
+		memory@af000000 {
+			reg = <0x0 0xaf000000 0x0 0x1000000>;
+			no-map;
+		};
+
 		tz_mem: memory@86200000 {
 			reg = <0x0 0x86200000 0x0 0x5500000>;
 			no-map;
@@ -783,4 +800,63 @@
 &pon {
 	mode-bootloader = <0x2>;
 	mode-recovery = <0x1>;
+};
+
+/* Reserve up to the AOP image; sm8150.dtsi leaves a hole before it. */
+&xbl_mem {
+	reg = <0x0 0x85d00000 0x0 0x200000>;
+};
+
+/* IR blaster on QUPv3 wrap 0 SE1 (SPI1). */
+&qupv3_id_0 {
+	status = "okay";
+};
+
+&gpi_dma0 {
+	status = "okay";
+};
+
+&spi1 {
+	status = "okay";
+
+	irled@0 {
+		compatible = "ir-spi-led";
+		reg = <0>;
+		power-supply = <&irda_regulator>;
+		spi-max-frequency = <19200000>;
+	};
+};
+
+/* Adreno 640 GPU and GMU. */
+&gmu {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+
+&gpu_zap_shader {
+	firmware-name = "qcom/sm8150/a640_zap.mbn";
+};
+
+/* Remote processors (PAS). Firmware is loaded from userspace once /vendor mounts. */
+&remoteproc_adsp {
+	status = "okay";
+	firmware-name = "qcom/sm8150/adsp.mbn";
+};
+
+&remoteproc_cdsp {
+	status = "okay";
+	firmware-name = "qcom/sm8150/cdsp.mbn";
+};
+
+&remoteproc_mpss {
+	status = "okay";
+	firmware-name = "qcom/sm8150/modem.mbn";
+};
+
+&remoteproc_slpi {
+	status = "okay";
+	firmware-name = "qcom/sm8150/slpi.mbn";
 };
