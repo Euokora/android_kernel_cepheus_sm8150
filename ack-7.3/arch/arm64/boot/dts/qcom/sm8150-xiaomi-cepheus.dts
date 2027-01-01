@@ -630,7 +630,7 @@
 	status = "okay";
 	vdda-supply = <&vreg_l3c_1p2>;
 
-	panel@0 {
+	panel: panel@0 {
 		compatible = "samsung,ea8076-f1mp";
 		reg = <0>;
 
@@ -1229,7 +1229,28 @@
 	};
 };
 
+/* Goodix GF9508 optical fingerprint sensor (vendor_modules/cepheus_fingerprint). */
+&soc {
+	goodix_fp {
+		compatible = "xiaomi,cepheus-fingerprint";
+		interrupts-extended = <&tlmm 120 IRQ_TYPE_EDGE_RISING>;
+		enable-gpios = <&tlmm 125 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&tlmm 37 GPIO_ACTIVE_LOW>;
+		pinctrl-0 = <&fp_int_default>;
+		pinctrl-names = "default";
+		panel = <&panel>;
+		wakeup-source;
+	};
+};
+
 &tlmm {
+	fp_int_default: fp-int-default-state {
+		pins = "gpio120";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
 	idt_irq_default: idt-irq-default-state {
 		pins = "gpio90";
 		function = "gpio";
