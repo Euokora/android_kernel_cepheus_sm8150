@@ -1660,6 +1660,30 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	int i;
 	u32 reg;
 
+	if (smmu->skip_init) {
+		/*
+		 * Keep the bootloader's stream mappings and context banks
+		 * alive (display splash keeps scanning out) until each master
+		 * attaches and takes its own slot over.
+		 */
+		dev_notice(smmu->dev, "qcom,skip-init: preserving bootloader SMMU state\n");
+		for (i = 0; i < smmu->num_mapping_groups; i++) {
+			u32 smr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_SMR(i));
+			u32 s2cr;
+
+			if (!FIELD_GET(ARM_SMMU_SMR_VALID, smr))
+				continue;
+			s2cr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i));
+			dev_notice(smmu->dev,
+				   "boot smr[%d]: id=0x%lx mask=0x%lx -> s2cr type=%lu cbndx=%lu\n",
+				   i, FIELD_GET(ARM_SMMU_SMR_ID, smr),
+				   FIELD_GET(ARM_SMMU_SMR_MASK, smr),
+				   FIELD_GET(ARM_SMMU_S2CR_TYPE, s2cr),
+				   FIELD_GET(ARM_SMMU_S2CR_CBNDX, s2cr));
+		}
+		return;
+	}
+
 	/* clear global FSR */
 	reg = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_sGFSR);
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sGFSR, reg);
@@ -2063,6 +2087,8 @@ static int arm_smmu_device_dt_probe(struct arm_smmu_device *smmu,
 
 	if (of_dma_is_coherent(dev->of_node))
 		smmu->features |= ARM_SMMU_FEAT_COHERENT_WALK;
+
+	smmu->skip_init = of_property_read_bool(dev->of_node, "qcom,skip-init");
 
 	return 0;
 }

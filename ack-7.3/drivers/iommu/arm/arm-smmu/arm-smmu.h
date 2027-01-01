@@ -325,6 +325,8 @@ struct arm_smmu_device {
 	struct arm_smmu_smr		*smrs;
 	struct arm_smmu_s2cr		*s2crs;
 	struct mutex			stream_map_mutex;
+	/* DT qcom,skip-init: keep bootloader stream mappings (e.g. display) alive */
+	bool				skip_init;
 
 	unsigned long			va_size;
 	unsigned long			ipa_size;

@@ -1293,3 +1293,15 @@
 		bias-pull-up;
 	};
 };
+
+
+/*
+ * Keep the bootloader stream mappings on the apps SMMU: the bootloader's
+ * display context must stay alive until the display driver takes the slot
+ * over, otherwise the live splash framebuffer fetches turn into grey/stripe
+ * garbage on the panel.  The driver reads the existing SMRs back at probe
+ * (arm-smmu-qcom cfg_probe) so new masters get free slots only.
+ */
+&apps_smmu {
+	qcom,skip-init;
+};
