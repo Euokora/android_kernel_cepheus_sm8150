@@ -99,6 +99,17 @@ if [ -f "$RAMDISK/lib/modules/cepheus_wlc.ko" ]; then
   set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
 fi;
 
+if [ -f "$RAMDISK/lib/modules/cepheus_smb1390.ko" ]; then
+  set_perm 0 0 755 "$RAMDISK/lib/modules";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/cepheus_smb1390.ko";
+  if [ ! -f "$RAMDISK/lib/modules/modules.load" ]; then
+    : > "$RAMDISK/lib/modules/modules.load";
+  fi;
+  grep -q '^cepheus_smb1390\.ko$' "$RAMDISK/lib/modules/modules.load" || \
+    echo 'cepheus_smb1390.ko' >> "$RAMDISK/lib/modules/modules.load";
+  set_perm 0 0 644 "$RAMDISK/lib/modules/modules.load";
+fi;
+
 # First-stage init wrapper ($AKHOME/lkmloader, static aarch64):
 #  - creates /dev/block/by-name/* symlinks from /sys/class/block uevents and
 #    waits for PARTNAME=system (ACK 7.3 UFS probe can finish ~100 ms before

@@ -14,6 +14,7 @@
 #include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
 #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
 #include <dt-bindings/usb/pd.h>
 #include "sm8150.dtsi"
@@ -1147,9 +1148,54 @@
 	};
 };
 
-/* IDT P9220 Qi wireless charging receiver on i2c4 (vendor_modules/cepheus_wlc). */
+/* Three clusters as in the 4.14 tree: silver (0-3), gold (4-6), prime (7). */
+&{/cpus/cpu-map} {
+	cluster0 {
+		/delete-node/ core4;
+		/delete-node/ core5;
+		/delete-node/ core6;
+		/delete-node/ core7;
+	};
+
+	cluster1 {
+		core0 {
+			cpu = <&cpu4>;
+		};
+
+		core1 {
+			cpu = <&cpu5>;
+		};
+
+		core2 {
+			cpu = <&cpu6>;
+		};
+	};
+
+	cluster2 {
+		core0 {
+			cpu = <&cpu7>;
+		};
+	};
+};
+
+/* IDT P9220 Qi wireless charging receiver on i2c4 (vendor_modules/cepheus_wlc)
+ * and SMB1390 2:1 charge pump (vendor_modules/cepheus_smb1390).
+ */
 &i2c4 {
 	status = "okay";
+
+	smb1390: charge-pump@10 {
+		compatible = "qcom,smb1390";
+		reg = <0x10>;
+
+		interrupt-parent = <&pm8150b_gpios>;
+		interrupts = <6 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&smb_stat_default>;
+
+		regulator-min-microamp = <500000>;
+		regulator-max-microamp = <3600000>;
+	};
 
 	idtp9220: idtp9220@3b {
 		compatible = "idt,p9220";
@@ -1165,6 +1211,15 @@
 };
 
 &pm8150b_gpios {
+	smb_stat_default: smb-stat-default-state {
+		pins = "gpio6";
+		function = "normal";
+		input-enable;
+		bias-pull-up;
+		qcom,pull-up-strength = <PMIC_GPIO_PULL_UP_30>;
+		power-source = <0>;
+	};
+
 	idt_wpc_det_default: idt-wpc-det-default-state {
 		pins = "gpio7";
 		function = "normal";
