@@ -278,6 +278,8 @@
 			regulator-min-microvolt = <752000>;
 			regulator-max-microvolt = <752000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		/* USB HS PHY vdda33 / PM8150B PD PHY vdd-pdphy (3.1 V) */
@@ -299,6 +301,8 @@
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		/* UFS controller vccq */
@@ -371,6 +375,8 @@
 			regulator-min-microvolt = <1304000>;
 			regulator-max-microvolt = <1304000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 		};
 
 		/* UFS PHY vdda-pll */
@@ -385,6 +391,8 @@
 			regulator-min-microvolt = <3000000>;
 			regulator-max-microvolt = <3312000>;
 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+			regulator-allowed-modes = <RPMH_REGULATOR_MODE_LPM
+						   RPMH_REGULATOR_MODE_HPM>;
 		};
 	};
 };
@@ -1026,4 +1034,40 @@
 		qcom,ratiometric;
 		qcom,hw-settle-time-us = <200>;
 	};
+};
+
+/*
+ * CPU dynamic power coefficients fitted to the 4.14 energy model.
+ * Generic sm8150.dtsi values over-penalize the little cores relative to big.
+ */
+&cpu0 {
+	dynamic-power-coefficient = <81>;
+};
+
+&cpu1 {
+	dynamic-power-coefficient = <81>;
+};
+
+&cpu2 {
+	dynamic-power-coefficient = <81>;
+};
+
+&cpu3 {
+	dynamic-power-coefficient = <81>;
+};
+
+&cpu4 {
+	dynamic-power-coefficient = <300>;
+};
+
+&cpu5 {
+	dynamic-power-coefficient = <300>;
+};
+
+&cpu6 {
+	dynamic-power-coefficient = <300>;
+};
+
+&cpu7 {
+	dynamic-power-coefficient = <352>;
 };
