@@ -186,6 +186,9 @@ struct msm_dsi_host {
 	bool registered;
 	bool power_on;
 	bool enabled;
+	/* Bootloader left the DSI link running (continuous splash). */
+	bool cont_splash;
+	bool cont_splash_checked;
 	int irq;
 };
 
@@ -2384,6 +2387,40 @@ void msm_dsi_host_set_phy_mode(struct mipi_dsi_host *host,
 	msm_host->cphy_mode = src_phy->cphy_mode;
 }
 
+bool msm_dsi_host_detect_cont_splash(struct mipi_dsi_host *host)
+{
+	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+	struct device *dev = &msm_host->pdev->dev;
+	struct clk *ahb_clk;
+	u32 ctrl;
+
+	if (msm_host->cont_splash_checked)
+		return msm_host->cont_splash;
+
+	msm_host->cont_splash_checked = true;
+
+	if (pm_runtime_get_sync(dev) < 0)
+		return false;
+
+	ahb_clk = msm_clk_get(msm_host->pdev, "iface");
+	if (!IS_ERR(ahb_clk))
+		clk_prepare_enable(ahb_clk);
+
+	ctrl = dsi_read(msm_host, REG_DSI_CTRL);
+
+	if (!IS_ERR(ahb_clk))
+		clk_disable_unprepare(ahb_clk);
+	pm_runtime_put_sync(dev);
+
+	/* The bootloader leaves the DSI controller enabled and scanning out. */
+	msm_host->cont_splash = !!(ctrl & DSI_CTRL_ENABLE);
+
+	dev_info(dev, "bootloader DSI %s (ctrl=0x%08x)\n",
+		 msm_host->cont_splash ? "active, continuous splash takeover" :
+					 "inactive, full init", ctrl);
+	return msm_host->cont_splash;
+}
+
 void msm_dsi_host_reset_phy(struct mipi_dsi_host *host)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
@@ -2439,6 +2476,15 @@ void msm_dsi_host_disable_irq(struct mipi_dsi_host *host)
 int msm_dsi_host_enable(struct mipi_dsi_host *host)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+
+	/*
+	 * Continuous splash: keep the controller exactly as the bootloader
+	 * programmed it so the live video stream is not interrupted.
+	 */
+	if (msm_host->cont_splash) {
+		msm_host->enabled = true;
+		return 0;
+	}
 
 	dsi_op_mode_config(msm_host,
 		!!(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO), true);
@@ -2501,8 +2547,6 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 		goto unlock_ret;
 	}
 
-	msm_host->byte_intf_clk_div_2 = phy_shared_timings->byte_intf_clk_div_2;
-
 	msm_dsi_sfpb_config(msm_host, true);
 
 	ret = regulator_bulk_enable(msm_host->cfg_hnd->cfg->num_regulators,
@@ -2514,6 +2558,30 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 	}
 
 	pm_runtime_get_sync(&msm_host->pdev->dev);
+
+	if (msm_host->cont_splash) {
+		/*
+		 * Keep the bootloader-programmed link clock rate, timing,
+		 * PHY/PLL and DSI controller state untouched: reprogramming
+		 * them while the video stream is live glitches the panel
+		 * (the grey/stripe flash before the first kernel log).  Only
+		 * bump the clock/PM refcounts so power_off() can balance.
+		 */
+		ret = cfg_hnd->ops->link_clk_enable(msm_host);
+		if (ret) {
+			pr_err("%s: failed to enable link clocks. ret=%d\n",
+			       __func__, ret);
+			goto fail_disable_reg;
+		}
+		msm_host->power_on = true;
+		pr_info("dsi%d: continuous splash, keeping bootloader link/PHY as-is\n",
+			msm_host->id);
+		mutex_unlock(&msm_host->dev_mutex);
+		return 0;
+	}
+
+	msm_host->byte_intf_clk_div_2 = phy_shared_timings->byte_intf_clk_div_2;
+
 	ret = cfg_hnd->ops->link_clk_set_rate(msm_host);
 	if (!ret)
 		ret = cfg_hnd->ops->link_clk_enable(msm_host);
@@ -2576,6 +2644,12 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
 	DBG("-");
 
 	msm_host->power_on = false;
+
+	/* Next power_on must do a full init now that we tore the link down. */
+	if (msm_host->cont_splash) {
+		msm_host->cont_splash = false;
+		msm_host->cont_splash_checked = false;
+	}
 
 unlock_ret:
 	mutex_unlock(&msm_host->dev_mutex);

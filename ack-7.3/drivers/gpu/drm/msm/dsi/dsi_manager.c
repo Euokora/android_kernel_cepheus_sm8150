@@ -163,6 +163,21 @@ dsi_mgr_phy_enable(int id,
 			}
 		}
 	} else {
+		/*
+		 * Continuous splash: the bootloader already brings up the
+		 * DSI PHY/PLL and video stream.  Resetting the PHY or
+		 * reprogramming the PLL while the panel is scanning out
+		 * corrupts frames (grey/stripe flash).  Keep it as-is until
+		 * the first clean disable.
+		 */
+		if (msm_dsi_host_detect_cont_splash(msm_dsi->host)) {
+			dev_info(&msm_dsi->pdev->dev,
+				 "continuous splash: keeping bootloader PHY/PLL\n");
+			msm_dsi->cont_splash = true;
+			msm_dsi->phy_enabled = true;
+			return 0;
+		}
+
 		msm_dsi_host_reset_phy(msm_dsi->host);
 		ret = enable_phy(msm_dsi, &shared_timings[id]);
 		if (ret)
@@ -179,6 +194,13 @@ static void dsi_mgr_phy_disable(int id)
 	struct msm_dsi *msm_dsi = dsi_mgr_get_dsi(id);
 	struct msm_dsi *mdsi = dsi_mgr_get_dsi(DSI_CLOCK_MASTER);
 	struct msm_dsi *sdsi = dsi_mgr_get_dsi(DSI_CLOCK_SLAVE);
+
+	/* Bootloader PHY was never re-enabled by us, so don't disable it. */
+	if (msm_dsi->cont_splash) {
+		msm_dsi->cont_splash = false;
+		msm_dsi->phy_enabled = false;
+		return;
+	}
 
 	/* disable DSI phy
 	 * In bonded dsi configuration, the phy should be disabled for the

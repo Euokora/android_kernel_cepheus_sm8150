@@ -43,6 +43,8 @@ struct msm_dsi {
 
 	struct device *phy_dev;
 	bool phy_enabled;
+	/* Bootloader PHY/PLL kept as-is for the first continuous-splash commit. */
+	bool cont_splash;
 
 	int id;
 };
@@ -88,6 +90,7 @@ void msm_dsi_host_set_phy_mode(struct mipi_dsi_host *host,
 int msm_dsi_host_set_src_pll(struct mipi_dsi_host *host,
 			struct msm_dsi_phy *src_phy);
 void msm_dsi_host_reset_phy(struct mipi_dsi_host *host);
+bool msm_dsi_host_detect_cont_splash(struct mipi_dsi_host *host);
 void msm_dsi_host_get_phy_clk_req(struct mipi_dsi_host *host,
 	struct msm_dsi_phy_clk_request *clk_req,
 	bool is_bonded_dsi);
