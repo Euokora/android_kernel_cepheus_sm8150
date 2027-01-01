@@ -398,7 +398,7 @@ jobs:
           # the built kernel's Module.symvers (export provider) and each .ko's
           # undefined symbols (llvm-nm -u), emits a post-order load list, and
           # copies the closure .ko files into dist/ramdisk_modules.
-          ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash spi-geni-qcom ir-spi gpucc-sm8150 qcom_q6v5_pas"
+          ENTRY_MODULES="ath10k_snoc hci_uart nxp-nci-i2c leds-qcom-lpg leds-qcom-flash spi-geni-qcom ir-spi gpucc-sm8150 qcom_q6v5_pas qcom_tsens qcom-spmi-temp-alarm qcom-spmi-adc5 qcom-spmi-adc-tm5"
           mkdir -p dist
           if ! python3 scripts/resolve_ramdisk_modules.py \
               "${GITHUB_WORKSPACE}/out" \
