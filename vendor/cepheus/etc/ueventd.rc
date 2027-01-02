@@ -1,0 +1,12 @@
+# cepheus vendor ueventd rules (/vendor/etc/ueventd.rc)
+
+# TEE client (our qseecom driver)
+/dev/qseecom            0660   system     drmrpc
+
+# dma-buf heaps (allocated by our graphics allocator / TEE userspace)
+/dev/dma_heap/*         0666   root       root
+
+# Adreno GPU (mainline msm/adreno, used with Mesa freedreno)
+/dev/kgsl-3d0           0666   root       root
+
+# Touch device is handled by the cepheus_touch module (input subsystem).

@@ -1,0 +1,23 @@
+# cepheus vendor init (/vendor/etc/init/hw/init.cepheus.rc)
+#
+# Loaded by init as: import /vendor/etc/init/hw/init.${ro.hardware}.rc
+# (androidboot.hardware=cepheus is passed on the boot cmdline).
+#
+# Keep this file minimal; every service started here must be one of our own
+# AIDL HAL binaries from vendor/cepheus/hal/ and declared in
+# vendor/cepheus/etc/vintf/manifest.xml.
+
+on boot
+    # Marker so bring-up logs can confirm our vendor init ran.
+    setprop vendor.cepheus.init 1
+
+# --- HAL services (added as the implementations land; M1) -------------------
+# service vendor.health /vendor/bin/hw/android.hardware.health-service-cepheus
+#     class hal
+#     user system
+#     group system
+#
+# service vendor.power /vendor/bin/hw/android.hardware.power-service-cepheus
+#     class hal
+#     user system
+#     group system

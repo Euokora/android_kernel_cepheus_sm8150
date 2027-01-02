@@ -1,0 +1,27 @@
+# cepheus vendor properties (our own vendor, paired with venice Android 17)
+# This file becomes /vendor/build.prop.
+
+# Device identity for the vendor partition
+ro.product.vendor.brand=Xiaomi
+ro.product.vendor.device=cepheus
+ro.product.vendor.manufacturer=Xiaomi
+ro.product.vendor.model=Mi 9
+ro.product.vendor.name=cepheus
+
+# Match the venice system build the vendor ships with (OS4.0.100.5)
+ro.vendor.build.id=CP2A.260605.016
+ro.vendor.build.version.release=17
+ro.vendor.build.version.release_or_codename=17
+ro.vendor.build.version.sdk=37
+ro.vendor.build.security_patch=2026-12-01
+ro.vendor.build.fingerprint=Xiaomi/cepheus/cepheus:17/CP2A.260605.016/OS4.0.100.5.XEQCNXM:user/release-keys
+
+# SoC
+ro.board.platform=msmnile
+ro.soc.manufacturer=QTI
+ro.soc.model=SM8150
+
+# Hardware interfaces (updated as our HALs land)
+# ro.hardware.egl = freedreno once Mesa is built
+# ro.hardware.vulkan = freedreno
+# ro.hardware.keystore_desede = true once TEE is up

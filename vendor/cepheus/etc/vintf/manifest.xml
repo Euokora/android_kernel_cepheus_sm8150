@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  cepheus device manifest (our own vendor, Android 17 / venice user space).
+
+  HAL entries are added here as the AIDL services under vendor/cepheus/hal/
+  are implemented.  Format:
+    <hal format="aidl">
+        <name>android.hardware.health</name>
+        <version>N</version>
+        <fqname>IHealth/default</fqname>
+    </hal>
+-->
+<manifest version="1.0" type="device">
+</manifest>
