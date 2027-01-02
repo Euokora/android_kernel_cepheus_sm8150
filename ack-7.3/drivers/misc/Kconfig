@@ -614,4 +614,15 @@ source "drivers/misc/keba/Kconfig"
 source "drivers/misc/amd-sbi/Kconfig"
 source "drivers/misc/rp1/Kconfig"
 source "drivers/misc/issei/Kconfig"
+
+config QSEECOM
+	tristate "QTI Secure Execution Environment Communicator driver"
+	depends on ARCH_QCOM || COMPILE_TEST
+	select QCOM_SCM
+	help
+	  Provides a communication interface between userspace and the
+	  Qualcomm Secure Execution Environment (QSEE) using the SCM
+	  interface.  Exposes /dev/qseecom for the vendor qseecomd and
+	  keymaster HALs.
+
 endmenu
