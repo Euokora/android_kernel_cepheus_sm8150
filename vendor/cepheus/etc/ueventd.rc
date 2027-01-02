@@ -1,8 +1,5 @@
 # cepheus vendor ueventd rules (/vendor/etc/ueventd.rc)
 
-# TEE client (our qseecom driver)
-/dev/qseecom            0660   system     drmrpc
-
 # dma-buf heaps (allocated by our graphics allocator / TEE userspace)
 /dev/dma_heap/*         0666   root       root
 

@@ -195,7 +195,4 @@ int qcom_scm_qtee_invoke_smc(phys_addr_t inbuf, size_t inbuf_size,
 int qcom_scm_qtee_callback_response(phys_addr_t buf, size_t buf_size,
 				    u64 *result, u64 *response_type);
 
-/* Raw SCM call for the downstream QSEECOM driver (TZ syscall fn_id format). */
-int qcom_scm_qsee_call(u32 fn_id, u32 arginfo, const u64 *args, u64 *ret);
-
 #endif

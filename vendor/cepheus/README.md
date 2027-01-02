@@ -71,7 +71,7 @@ vendor/cepheus/
 
 | 功能 | 计划 |
 |---|---|
-| TEE / keymint / gatekeeper | 7.3 qseecom 驱动 + 现代用户态（venice 的 qseecomd/libQSEEComAPI/librpmb/libdmabufheap 走 `/dev/ufs-bsg` + `/dev/dma_heap`，或自写 AIDL keymint over TEE） |
+| TEE / keymint / gatekeeper | 重新实现（上游 7.3 的 `qcomtee`/SCM 接口 或自写 TEE 客户端驱动 + AIDL keymint/gatekeeper）；旧的 4.14 qseecom 移植已移除 |
 | 音频 | AIDL audio HAL：tinyalsa/wcd934x + acdb |
 | 传感器 | IIO（加速度/陀螺/磁力/光感） |
 | WiFi / BT | ath10k WCN3990 / hci_qca |

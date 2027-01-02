@@ -400,33 +400,6 @@ static bool __qcom_scm_is_call_available(struct device *dev, u32 svc_id,
 	return ret ? false : !!res.result[0];
 }
 
-/*
- * Raw Qualcomm TEE SCM call used by the downstream QSEECOM driver.
- * fn_id carries owner (bits 24-29), service (bits 8-15) and command (bits 0-7)
- * in the TZ syscall format.
- */
-int qcom_scm_qsee_call(u32 fn_id, u32 arginfo, const u64 *args, u64 *ret)
-{
-	struct qcom_scm_desc desc = {0};
-	struct qcom_scm_res res = {0};
-	int i, r;
-
-	desc.owner = (fn_id >> 24) & 0x3f;
-	desc.svc = (fn_id >> 8) & 0xff;
-	desc.cmd = fn_id & 0xff;
-	desc.arginfo = arginfo;
-	for (i = 0; i < MAX_QCOM_SCM_ARGS; i++)
-		desc.args[i] = args[i];
-
-	r = qcom_scm_call(NULL, &desc, &res);
-	if (ret) {
-		for (i = 0; i < MAX_QCOM_SCM_RETS; i++)
-			ret[i] = res.result[i];
-	}
-	return r;
-}
-EXPORT_SYMBOL_GPL(qcom_scm_qsee_call);
-
 static int qcom_scm_set_boot_addr(void *entry, const u8 *cpu_bits)
 {
 	int cpu;
