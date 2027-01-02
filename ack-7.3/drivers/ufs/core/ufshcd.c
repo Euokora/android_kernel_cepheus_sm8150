@@ -10,7 +10,6 @@
  */
 
 #include <linux/async.h>
-#include <linux/uaccess.h>
 #include <linux/devfreq.h>
 #include <linux/nls.h>
 #include <linux/of.h>
@@ -9722,140 +9721,6 @@ static struct ufs_hba_variant_params ufs_hba_vps = {
 	.ondemand_data.downdifferential	= 5,
 };
 
-/*
- * Legacy Qualcomm UFS_IOCTL_QUERY (0x5388) compatibility for vendor
- * userspace (librpmb.so talks to /dev/sgN to read device/geometry/unit
- * descriptors and attributes for RPMB).  Mainline dropped the old
- * downstream ufshcd_ioctl(); re-expose the read-only query path through
- * scsi_host_template.ioctl, which scsi_ioctl() forwards to from sg.
- */
-#define UFS_IOCTL_QUERY 0x5388
-
-struct ufs_ioctl_query_data {
-	__u32 opcode;
-	__u8 idn;
-	__u16 buf_size;
-	__u8 buffer[];
-};
-
-static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
-{
-	struct ufs_ioctl_query_data ioctl_data;
-	int err = 0;
-	int length = 0;
-	void *data_ptr = NULL;
-	u32 att;
-	bool flag;
-	u8 index;
-	u8 *desc = NULL;
-
-	if (copy_from_user(&ioctl_data, buffer, sizeof(ioctl_data)))
-		return -EFAULT;
-
-	pr_info("ufshcd_query_ioctl: lun=%u opcode=0x%x idn=%u buf_size=%u\n",
-		lun, ioctl_data.opcode, ioctl_data.idn, ioctl_data.buf_size);
-
-	switch (ioctl_data.opcode) {
-	case UPIU_QUERY_OPCODE_READ_DESC:
-		switch (ioctl_data.idn) {
-		case QUERY_DESC_IDN_DEVICE:
-		case QUERY_DESC_IDN_CONFIGURATION:
-		case QUERY_DESC_IDN_INTERCONNECT:
-		case QUERY_DESC_IDN_GEOMETRY:
-		case QUERY_DESC_IDN_POWER:
-			index = 0;
-			break;
-		case QUERY_DESC_IDN_UNIT:
-			if (!ufs_is_valid_unit_desc_lun(&hba->dev_info, lun)) {
-				dev_err(hba->dev,
-					"%s: no unit descriptor for lun 0x%x\n",
-					__func__, lun);
-				return -EINVAL;
-			}
-			index = lun;
-			break;
-		default:
-			return -EINVAL;
-		}
-		if (ioctl_data.buf_size > QUERY_DESC_MAX_SIZE)
-			return -EINVAL;
-		desc = kzalloc(ioctl_data.buf_size, GFP_KERNEL);
-		if (!desc)
-			return -ENOMEM;
-		length = ioctl_data.buf_size;
-		err = ufshcd_query_descriptor_retry(hba, ioctl_data.opcode,
-						    ioctl_data.idn, index, 0,
-						    desc, &length);
-		if (!err) {
-			ioctl_data.buf_size = length;
-			data_ptr = desc;
-		}
-		break;
-	case UPIU_QUERY_OPCODE_READ_ATTR:
-		if (ioctl_data.idn == QUERY_ATTR_IDN_DYN_CAP_NEEDED ||
-		    ioctl_data.idn == QUERY_ATTR_IDN_CORR_PRG_BLK_NUM)
-			index = lun;
-		else
-			index = 0;
-		err = ufshcd_query_attr_retry(hba, ioctl_data.opcode,
-					      ioctl_data.idn, index, 0, &att);
-		if (!err) {
-			ioctl_data.buf_size = sizeof(att);
-			data_ptr = &att;
-		}
-		break;
-	case UPIU_QUERY_OPCODE_READ_FLAG:
-		err = ufshcd_query_flag_retry(hba, ioctl_data.opcode,
-					      ioctl_data.idn, 0, &flag);
-		if (!err) {
-			ioctl_data.buf_size = 1;
-			data_ptr = &flag;
-		}
-		break;
-	default:
-		return -EINVAL;
-	}
-
-	if (!err) {
-		if (copy_to_user(buffer, &ioctl_data, sizeof(ioctl_data)) ||
-		    copy_to_user(buffer + sizeof(ioctl_data), data_ptr,
-				 ioctl_data.buf_size))
-			err = -EFAULT;
-	}
-	pr_info("ufshcd_query_ioctl: opcode=0x%x idn=%u err=%d ret_len=%u\n",
-		ioctl_data.opcode, ioctl_data.idn, err, ioctl_data.buf_size);
-	kfree(desc);
-	return err;
-}
-
-static int ufshcd_ioctl(struct scsi_device *dev, unsigned int cmd,
-			void __user *buffer)
-{
-	struct ufs_hba *hba = shost_priv(dev->host);
-	int err;
-
-	if (!buffer)
-		return -EINVAL;
-
-	pr_info("ufshcd_ioctl: cmd=0x%x lun=0x%llx\n", cmd, (unsigned long long)dev->lun);
-
-	switch (cmd) {
-	case UFS_IOCTL_QUERY:
-		if (pm_runtime_get_sync(hba->dev) < 0) {
-			pr_info("ufshcd_ioctl: rpm resume failed\n");
-			pm_runtime_put_noidle(hba->dev);
-			return -EIO;
-		}
-		err = ufshcd_query_ioctl(hba, ufshcd_scsi_to_upiu_lun(dev->lun),
-					 buffer);
-		pm_runtime_put_sync(hba->dev);
-		pr_info("ufshcd_ioctl: query -> %d\n", err);
-		return err;
-	default:
-		return -EINVAL;
-	}
-}
-
 static const struct scsi_host_template ufshcd_driver_template = {
 	.module			= THIS_MODULE,
 	.name			= UFSHCD,
@@ -9875,7 +9740,6 @@ static const struct scsi_host_template ufshcd_driver_template = {
 	.eh_device_reset_handler = ufshcd_eh_device_reset_handler,
 	.eh_host_reset_handler   = ufshcd_eh_host_reset_handler,
 	.eh_timed_out		= ufshcd_eh_timed_out,
-	.ioctl			= ufshcd_ioctl,
 	.this_id		= -1,
 	.sg_tablesize		= SG_ALL,
 	.max_segment_size	= PRDT_DATA_BYTE_COUNT_MAX,
