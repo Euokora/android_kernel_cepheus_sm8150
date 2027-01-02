@@ -353,6 +353,71 @@ jobs:
           print(f"lkmloader ELF ok: ET_EXEC EM_AARCH64 entry=0x{entry:x} size={len(d)}")
           PY
 
+      - name: Build libion shim (freestanding aarch64 shared library)
+        run: |
+          set -euo pipefail
+          # Vendor libQSEEComAPI.so (used by vendor qseecomd / keymaster HAL)
+          # allocates TEE shared buffers through the legacy libion.so API,
+          # which opens /dev/ion. 7.3 has no ION driver, so ship a userspace
+          # shim over /dev/dma_heap/system to install as /vendor/lib64/libion.so.
+          mkdir -p dist
+          "${CLANG_BIN}/clang" --target=aarch64-linux-gnu -std=gnu11 -O2 \
+            -fPIC -ffreestanding -fno-builtin -fno-stack-protector \
+            -fno-asynchronous-unwind-tables -fno-unwind-tables \
+            -nostdlib -shared -fuse-ld=lld \
+            -Wl,-soname,libion.so \
+            -Wl,--version-script=packaging/libion_shim/libion.map \
+            -Wl,--build-id=none -Wl,-z,noexecstack \
+            -o dist/libion.so packaging/libion_shim/libion.c
+          test -s dist/libion.so
+          python3 - <<'PY'
+          import struct
+          d = open("dist/libion.so", "rb").read()
+          assert d[:4] == b"\x7fELF" and d[4] == 2 and d[5] == 1, "not ELF64 LE"
+          et, em = struct.unpack_from("<HH", d, 16)
+          assert et == 3, f"expected ET_DYN, got {et}"
+          assert em == 183, f"expected EM_AARCH64, got {em}"
+          shoff, = struct.unpack_from("<Q", d, 40)
+          shentsize, shnum, shstrndx = struct.unpack_from("<HHH", d, 58)
+          secs = []
+          for i in range(shnum):
+              o = shoff + i * shentsize
+              name, typ, flags, addr, off, size, link, info, align, entsize = struct.unpack_from("<IIQQQQIIQQ", d, o)
+              secs.append(dict(name=name, typ=typ, off=off, size=size, link=link, entsize=entsize))
+          strtab = secs[shstrndx]
+          def sname(idx):
+              s = d[strtab["off"] + idx:d.index(b"\0", strtab["off"] + idx)]
+              return s.decode()
+          syms = []
+          dyn_names = set()
+          for s in secs:
+              n = sname(s["name"])
+              if n == ".dynsym":
+                  strsec = secs[s["link"]]
+                  cnt = s["size"] // 24
+                  for i in range(cnt):
+                      o = s["off"] + i * 24
+                      st_name, st_info, st_other, st_shndx, st_value, st_size = struct.unpack_from("<IBBHQQ", d, o)
+                      p = strsec["off"] + st_name
+                      nm = d[p:d.index(b"\0", p)].decode()
+                      if nm:
+                          syms.append((nm, st_shndx, st_info))
+              if n == ".dynamic":
+                  for i in range(s["size"] // 16):
+                      tag, val = struct.unpack_from("<qQ", d, s["off"] + i * 16)
+                      if tag == 0:
+                          break
+                      if tag == 1:  # DT_NEEDED
+                          dyn_names.add(val)
+          defined = {nm for nm, shndx, info in syms if shndx != 0}
+          undef = {nm for nm, shndx, info in syms if shndx == 0}
+          missing = [x for x in ("ion_open", "ion_alloc_fd", "ion_close") if x not in defined]
+          assert not missing, f"missing exports: {missing}"
+          assert not undef, f"undefined dynamic symbols: {sorted(undef)}"
+          print(f"libion.so ELF ok: ET_DYN EM_AARCH64 size={len(d)} exports={len(defined)} NEEDED={len(dyn_names)}")
+          PY
+          echo "libion.so shim checks passed"
+
       - name: Check modules against built kernel exports (Module.symvers)
         run: |
           set -euo pipefail

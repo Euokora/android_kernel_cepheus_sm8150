@@ -1,0 +1,6 @@
+{
+	global:
+		ion_*;
+	local:
+		*;
+};

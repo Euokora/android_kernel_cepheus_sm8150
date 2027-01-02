@@ -117,7 +117,12 @@ struct selinux_state selinux_state;
 static atomic_t selinux_secmark_refcount = ATOMIC_INIT(0);
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
-static int selinux_enforcing_boot __initdata;
+/*
+ * Not __initdata: selinuxfs also reads it so that booting with enforcing=0
+ * keeps the kernel permissive even if init later writes 1 to
+ * /sys/fs/selinux/enforce (bring-up debugging aid; default stays 1).
+ */
+int selinux_enforcing_boot = 1;
 
 static int __init enforcing_setup(char *str)
 {

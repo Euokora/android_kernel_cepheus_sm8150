@@ -129,6 +129,8 @@ static ssize_t sel_read_enforce(struct file *filp, char __user *buf,
 }
 
 #ifdef CONFIG_SECURITY_SELINUX_DEVELOP
+extern int selinux_enforcing_boot;
+
 static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 				 size_t count, loff_t *ppos)
 
@@ -154,6 +156,12 @@ static ssize_t sel_write_enforce(struct file *file, const char __user *buf,
 		goto out;
 
 	new_value = !!scan_value;
+
+	/* Booted with enforcing=0: never let userspace turn enforcing back on. */
+	if (new_value && !selinux_enforcing_boot) {
+		length = count;
+		goto out;
+	}
 
 	old_value = enforcing_enabled();
 	if (new_value != old_value) {

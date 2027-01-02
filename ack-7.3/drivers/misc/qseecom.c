@@ -1283,6 +1283,9 @@ static int qseecom_vaddr_map(int ion_fd,
 
 	*paddr = sg_dma_address(new_sgt->sgl);
 	*sb_length = new_sgt->sgl->length;
+	pr_info("qseecom_vaddr_map: fd=%d nents=%u len0=%u dma0=0x%llx\n",
+		ion_fd, new_sgt->nents, new_sgt->sgl->length,
+		(u64)sg_dma_address(new_sgt->sgl));
 
 	dma_buf_begin_cpu_access(new_dma_buf, DMA_BIDIRECTIONAL);
 	{
@@ -1343,6 +1346,14 @@ static int __qseecom_set_sb_memory(struct qseecom_registered_listener_list *svc,
 			listener->ifd_data_fd, svc->svc.listener_id, ret);
 		return -EINVAL;
 	}
+
+	/* Keep the sbuf size the caller asked for: the dma-buf allocator may
+	 * hand back a larger rounded chunk (needed for physical contiguity). */
+	if (listener->sb_size && listener->sb_size <= svc->sb_length)
+		svc->sb_length = listener->sb_size;
+	pr_info("qseecom: lsnr %u sb_len=%u phys=0x%llx\n",
+		listener->listener_id, (u32)svc->sb_length,
+		(u64)svc->sb_phys);
 
 	if (qseecom.qsee_version < QSEE_VERSION_40) {
 		req.qsee_cmd_id = QSEOS_REGISTER_LISTENER;
@@ -7501,6 +7512,8 @@ static long qseecom_ioctl(struct file *file,
 	void __user *argp = (void __user *) arg;
 	bool perf_enabled = false;
 
+	pr_info("qseecom_ioctl: cmd=0x%x arg=0x%lx\n", cmd, arg);
+
 	if (!data) {
 		pr_err("Invalid/uninitialized device handle\n");
 		return -EINVAL;
@@ -8210,6 +8223,8 @@ static long qseecom_ioctl(struct file *file,
 		pr_err("Invalid IOCTL: 0x%x\n", cmd);
 		return -EINVAL;
 	}
+	if (ret)
+		pr_err("qseecom_ioctl: cmd=0x%x -> ret=%d\n", cmd, ret);
 	return ret;
 }
 
