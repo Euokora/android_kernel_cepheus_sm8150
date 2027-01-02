@@ -9752,6 +9752,9 @@ static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
 	if (copy_from_user(&ioctl_data, buffer, sizeof(ioctl_data)))
 		return -EFAULT;
 
+	pr_info("ufshcd_query_ioctl: lun=%u opcode=0x%x idn=%u buf_size=%u\n",
+		lun, ioctl_data.opcode, ioctl_data.idn, ioctl_data.buf_size);
+
 	switch (ioctl_data.opcode) {
 	case UPIU_QUERY_OPCODE_READ_DESC:
 		switch (ioctl_data.idn) {
@@ -9819,6 +9822,8 @@ static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
 				 ioctl_data.buf_size))
 			err = -EFAULT;
 	}
+	pr_info("ufshcd_query_ioctl: opcode=0x%x idn=%u err=%d ret_len=%u\n",
+		ioctl_data.opcode, ioctl_data.idn, err, ioctl_data.buf_size);
 	kfree(desc);
 	return err;
 }
@@ -9832,15 +9837,19 @@ static int ufshcd_ioctl(struct scsi_device *dev, unsigned int cmd,
 	if (!buffer)
 		return -EINVAL;
 
+	pr_info("ufshcd_ioctl: cmd=0x%x lun=0x%x\n", cmd, dev->lun);
+
 	switch (cmd) {
 	case UFS_IOCTL_QUERY:
 		if (pm_runtime_get_sync(hba->dev) < 0) {
+			pr_info("ufshcd_ioctl: rpm resume failed\n");
 			pm_runtime_put_noidle(hba->dev);
 			return -EIO;
 		}
 		err = ufshcd_query_ioctl(hba, ufshcd_scsi_to_upiu_lun(dev->lun),
 					 buffer);
 		pm_runtime_put_sync(hba->dev);
+		pr_info("ufshcd_ioctl: query -> %d\n", err);
 		return err;
 	default:
 		return -EINVAL;
