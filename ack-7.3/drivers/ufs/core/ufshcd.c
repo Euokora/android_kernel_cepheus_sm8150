@@ -9837,7 +9837,7 @@ static int ufshcd_ioctl(struct scsi_device *dev, unsigned int cmd,
 	if (!buffer)
 		return -EINVAL;
 
-	pr_info("ufshcd_ioctl: cmd=0x%x lun=0x%x\n", cmd, dev->lun);
+	pr_info("ufshcd_ioctl: cmd=0x%x lun=0x%llx\n", cmd, (unsigned long long)dev->lun);
 
 	switch (cmd) {
 	case UFS_IOCTL_QUERY:
