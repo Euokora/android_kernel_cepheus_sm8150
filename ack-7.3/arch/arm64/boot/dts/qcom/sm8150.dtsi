@@ -896,7 +896,14 @@
 		};
 	};
 
-	soc: soc@0 {
+	/*
+	 * Keep the node named "soc" (without a unit address) so the sysfs
+	 * platform path stays /sys/devices/platform/soc/...  Android's
+	 * first-stage init matches androidboot.boot_devices=soc/1d84000.ufshc
+	 * against this path to create /dev/block/by-name/*, and the ROM fstab
+	 * uses the same path for sysfs_path=.
+	 */
+	soc: soc {
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges = <0 0 0 0 0x10 0>;
