@@ -17,6 +17,7 @@
 #include <linux/timer.h>
 #include <linux/jiffies.h>
 #include <linux/iosys-map.h>
+#include <linux/of.h>
 #include <linux/clk.h>
 #include <linux/platform_device.h>
 #include <linux/firmware/qcom/qcom_scm.h>
@@ -105,6 +106,10 @@ static inline void msm_bus_scale_unregister_client(uint32_t client)
 static inline int qcom_ice_setup_ice_hw(const char *storage, bool enable)
 {
 	return 0;
+}
+
+static inline void qcom_ice_set_fde_flag(unsigned int flag)
+{
 }
 
 /* --- cache maintenance helper used by the downstream driver --- */
