@@ -439,6 +439,20 @@ static int qseecom_query_ce_info(struct qseecom_dev_handle *data,
 static int __qseecom_unload_app(struct qseecom_dev_handle *data,
 				uint32_t app_id);
 
+
+int __qseecom_process_rpmb_svc_cmd(struct qseecom_dev_handle *data_ptr,
+		struct qseecom_send_svc_cmd_req *req_ptr,
+		struct qseecom_client_send_service_ireq *send_svc_ireq_ptr);
+int __qseecom_process_fsm_key_svc_cmd(struct qseecom_dev_handle *data_ptr,
+		struct qseecom_send_svc_cmd_req *req_ptr,
+		struct qseecom_client_send_fsm_key_req *send_svc_ireq_ptr);
+int __qseecom_process_reentrancy(struct qseecom_command_scm_resp *resp,
+		struct qseecom_registered_app_list *ptr_app,
+		struct qseecom_dev_handle *data);
+int __boundary_checks_offset(struct qseecom_send_modfd_cmd_req *req,
+		struct qseecom_send_modfd_listener_resp *lstnr_resp,
+		struct qseecom_dev_handle *data, int i, size_t size);
+
 static int get_qseecom_keymaster_status(char *str)
 {
 	get_option(&str, &qseecom.is_apps_region_protected);
@@ -1169,21 +1183,12 @@ static int qseecom_dmabuf_cache_operations(struct dma_buf *dmabuf,
 					enum qseecom_cache_ops cache_op)
 {
 	int ret = 0;
-	unsigned long flags = 0;
 
 	if (!dmabuf) {
 		pr_err("dmabuf is NULL\n");
 		ret = -EINVAL;
 		goto exit;
 	}
-
-	ret = dma_buf_get_flags(dmabuf, &flags);
-	if (ret) {
-		pr_err("Failed to get dma buf flags: %d\n", ret);
-		goto exit;
-	}
-	if (!(flags & ION_FLAG_CACHED))
-		goto exit;
 
 	switch (cache_op) {
 	case QSEECOM_CACHE_CLEAN: /* Doing CLEAN and INVALIDATE */
@@ -1280,11 +1285,16 @@ static int qseecom_vaddr_map(int ion_fd,
 	*sb_length = new_sgt->sgl->length;
 
 	dma_buf_begin_cpu_access(new_dma_buf, DMA_BIDIRECTIONAL);
-	new_va = dma_buf_kmap(new_dma_buf, 0);
-	if (IS_ERR_OR_NULL(new_va)) {
-		pr_err("dma_buf_kmap failed\n");
-		ret = -ENOMEM;
-		goto err_unmap;
+	{
+		struct iosys_map map;
+		int vmap_ret = dma_buf_vmap(new_dma_buf, &map);
+
+		if (vmap_ret) {
+			pr_err("dma_buf_vmap failed: %d\n", vmap_ret);
+			ret = vmap_ret;
+			goto err_unmap;
+		}
+		new_va = map.vaddr;
 	}
 	*dmabuf = new_dma_buf;
 	*attach = new_attach;
@@ -1304,7 +1314,11 @@ static void qseecom_vaddr_unmap(void *vaddr, struct sg_table *sgt,
 		struct dma_buf_attachment *attach,
 		struct dma_buf *dmabuf)
 {
-	dma_buf_kunmap(dmabuf, 0, vaddr);
+	{
+		struct iosys_map map = IOSYS_MAP_INIT_VADDR(vaddr);
+
+		dma_buf_vunmap(dmabuf, &map);
+	}
 	dma_buf_end_cpu_access(dmabuf, DMA_BIDIRECTIONAL);
 	qseecom_dmabuf_unmap(sgt, attach, dmabuf);
 }
@@ -1731,7 +1745,7 @@ static int qseecom_scale_bus_bandwidth_timer(uint32_t mode)
 			pr_err("Failed to decrease clk ref count.\n");
 			goto err_scale_timer;
 		}
-		del_timer_sync(&(qseecom.bw_scale_down_timer));
+		timer_delete_sync(&(qseecom.bw_scale_down_timer));
 		qseecom.timer_running = false;
 	}
 err_scale_timer:
@@ -9448,7 +9462,7 @@ static void qseecom_remove(struct platform_device *pdev)
 
 	if (qseecom.support_bus_scaling) {
 		cancel_work_sync(&qseecom.bw_inactive_req_ws);
-		del_timer_sync(&qseecom.bw_scale_down_timer);
+		timer_delete_sync(&qseecom.bw_scale_down_timer);
 	}
 
 	if (qseecom.ce_info.fde) {
@@ -9522,7 +9536,7 @@ static int qseecom_suspend(struct platform_device *pdev, pm_message_t state)
 			clk_disable_unprepare(qclk->ce_bus_clk);
 	}
 
-	del_timer_sync(&(qseecom.bw_scale_down_timer));
+	timer_delete_sync(&(qseecom.bw_scale_down_timer));
 	qseecom.timer_running = false;
 
 	mutex_unlock(&clk_access_lock);

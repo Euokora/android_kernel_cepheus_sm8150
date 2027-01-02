@@ -16,6 +16,7 @@
 #include <linux/uaccess.h>
 #include <linux/timer.h>
 #include <linux/jiffies.h>
+#include <linux/iosys-map.h>
 #include <linux/clk.h>
 #include <linux/platform_device.h>
 #include <linux/firmware/qcom/qcom_scm.h>
